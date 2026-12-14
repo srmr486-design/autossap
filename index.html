@@ -594,6 +594,65 @@ td textarea {
   font-weight: 600;
 }
 
+/* Matrix Sub-headers & Level Badges */
+.matrixGroupTh {
+  text-align: center;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--heading);
+}
+
+.matrixSubTh {
+  text-align: center;
+  font-size: 0.78em;
+  padding: 6px 6px;
+  min-width: 48px;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  background: var(--panel-sub);
+  color: var(--heading);
+  cursor: help;
+}
+
+.matrixCell {
+  text-align: center;
+  vertical-align: middle;
+  padding: 8px 4px;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.lvlBadge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 0.78em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.lvl-high {
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
+}
+.lvl-mid {
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+}
+.lvl-low {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+.lvl-empty {
+  color: var(--muted);
+  opacity: 0.35;
+  font-size: 0.85em;
+}
+
 /* Page Navigation */
 .pageNav {
   display: flex;
@@ -1045,12 +1104,12 @@ td textarea {
     </div>
     <div class="tableWrap">
       <table>
-        <thead>
+        <thead id="resultsHead">
           <tr>
-            <th style="width:65px;">순위</th>
+            <th style="width:60px;">순위</th>
             <th style="width:135px;">반영 조합</th>
             <th>교과세특 (직접 수정 가능)</th>
-            <th style="width:130px;">글자 / 바이트</th>
+            <th style="width:125px;">글자 / 바이트</th>
           </tr>
         </thead>
         <tbody id="results"></tbody>
@@ -1103,68 +1162,17 @@ function showConfirm(msg) {
 }
 
 const levels = ['상1', '상2', '중1', '중2', '하1', '하2'];
-let items = [], rows = [];
+let items = [], rows = [], activeCriteria = [];
 
-const examples = {
-  "중학교": [
-    "[9정01-01] 컴퓨팅 시스템 구성요소와 동작 원리 이해 및 운영 체제 기능 분석",
-    "[9정01-02] 피지컬 컴퓨팅 개념 이해와 생활 사례를 통한 필요성 및 가치 판단",
-    "[9정01-03] 문제 해결 목적에 적합한 피지컬 컴퓨팅 구성요소 선택 및 시스템 구상",
-    "[9정02-01] 실생활 데이터의 디지털 변환 가치 탐색 및 디지털 표현",
-    "[9정02-02] 문제 해결에 적합한 데이터 수집 및 목적별 분류·관리",
-    "[9정02-03] 표와 다이어그램 등을 활용한 실생활 데이터 구조화",
-    "[9정02-04] 데이터 간 관계 파악 및 데이터 기반 의미 해석",
-    "[9정02-05] 여러 학문 분야의 데이터 수집·분석을 통한 융합 문제 해결",
-    "[9정03-01] 문제 상태 정의 및 수행 가능한 형태로 구조화",
-    "[9정03-02] 추상화의 중요성 이해 및 핵심요소 중심 알고리즘 표현",
-    "[9정03-03] 알고리즘의 중요성 이해 및 다양한 해결 알고리즘 비교·분석",
-    "[9정03-04] 적합한 문제 해결 전략 선택 및 알고리즘 설계",
-    "[9정03-05] 순차적 데이터 저장 구조를 활용한 문제 해결 프로그램 작성",
-    "[9정03-06] 논리 연산과 중첩 제어 구조를 활용한 프로그램 작성",
-    "[9정03-07] 함수 활용 및 디버거를 통한 실행 결과 분석과 오류 수정",
-    "[9정03-08] 실생활 문제 발견 및 프로그래밍을 통한 해결",
-    "[9정03-09] 다양한 학문 분야 문제 해결을 위한 협력적 소프트웨어 개발",
-    "[9정04-01] 인공지능 개념과 특성 설명 및 인공지능 소프트웨어 구별",
-    "[9정04-02] 인공지능 학습 데이터의 중요성 이해 및 데이터 수집·분류",
-    "[9정04-03] 다양한 데이터를 활용한 인공지능 시스템 구성 및 적용",
-    "[9정04-04] 인공지능으로 해결 가능한 문제 발견 및 적합한 시스템 적용",
-    "[9정04-05] 인공지능 학습 데이터 수집·활용의 윤리적 문제 해결 방안 구상",
-    "[9정05-01] 디지털 사회 특성과 사회 변화에 따른 직업 변화 탐구",
-    "[9정05-02] 안전하고 편리한 디지털 생활 규칙의 민주적 논의 및 실천 방안 수립",
-    "[9정05-03] 개인 정보 및 권리와 저작권 보호 실천 방법 탐구"
-  ],
-  "고등학교": [
-    "[12정01-01] 유무선 네트워크 특성 이해 및 시스템 간 공유·협력·소통을 위한 네트워크 구성",
-    "[12정01-02] 사물인터넷 구성과 동작 원리 분석 및 개인과 사회의 변화 예측",
-    "[12정01-03] 문제 해결에 적합한 피지컬 컴퓨팅 장치 선택 및 사물인터넷 시스템 설계",
-    "[12정02-01] 디지털 데이터 압축 개념과 필요성 이해 및 효율성 분석·평가",
-    "[12정02-02] 암호화 개념 이해 및 안전한 데이터 관리 사례 비교·분석",
-    "[12정02-03] 빅데이터 개념과 특징 이해 및 문제 해결에 적합한 데이터 수집",
-    "[12정02-04] 빅데이터 분석 도구를 활용한 시각화 및 의미와 가치 해석",
-    "[12정03-01] 복잡한 문제의 분해 및 모델링",
-    "[12정03-02] 다양한 데이터 정렬 알고리즘의 특징과 효율 비교·분석",
-    "[12정03-03] 다양한 데이터 탐색 알고리즘의 특징과 효율 비교·분석",
-    "[12정03-04] 자료형 종류와 특성 이해 및 적합한 자료형을 활용한 프로그램 작성",
-    "[12정03-05] 표준입출력과 파일입출력을 활용한 프로그램 작성",
-    "[12정03-06] 다차원 데이터 구조를 활용한 프로그램 작성",
-    "[12정03-07] 다양한 제어 구조의 복합적 활용을 통한 프로그램 작성",
-    "[12정03-08] 클래스와 인스턴스를 활용한 객체 기반 프로그램 작성",
-    "[12정03-09] 실생활 및 학문 분야 문제 해결을 위한 협력적 프로그램 설계·구현",
-    "[12정03-10] 문제 해결 프로그램의 성능 평가 및 공유",
-    "[12정04-01] 지능 에이전트 개념과 특성 이해 및 인간과 인공지능의 관계 분석",
-    "[12정04-02] 기계학습 개념 이해 및 지도학습과 비지도학습 비교·분석",
-    "[12정04-03] 기계학습으로 해결 가능한 문제 구분 및 사회문제 해결에 적용",
-    "[12정05-01] 디지털 기술의 사회적 영향 분석 및 발전 방향 예측을 통한 진로 설계",
-    "[12정05-02] 보호할 정보와 공유할 정보 구분 및 올바른 정보 보호 실천",
-    "[12정05-03] 정보보안 필요성 이해 및 보안 기술을 활용한 디지털 윤리 실천"
-  ]
-};
-
-function node(tag, txt, parent) {
-  let e = document.createElement(tag);
-  if (txt) e.textContent = txt;
-  if (parent) parent.append(e);
-  return e;
+function shortCriterionCode(t) {
+  const m = t.match(/^\[[^\]]*?(\d{2}-\d{2})\]/);
+  if (m) return m[1];
+  const m2 = t.match(/^\[([^\]]+)\]/);
+  if (m2) {
+    const stripped = m2[1].replace(/^[0-9]*[가-힣a-zA-Z]+/, '');
+    return stripped || m2[1].slice(0, 6);
+  }
+  return t.replace(/\s+/g, '').slice(0, 6);
 }
 
 const subjectTopics = {
@@ -1677,21 +1685,27 @@ async function combineStatements() {
   if (rows.length && !(await showConfirm('기존 학생별 기록을 다시 생성할까요?'))) return true;
   const maxB = limit();
   const usedSentences = new Set();
+  activeCriteria = s.map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
 
   rows = Array.from({ length: Number($('n').value) }, (_, r) => {
     const chosen = pickSubset(s, r, 4);
     const p = pattern(r, q, chosen.length);
     const selectedParts = [];
     const selectedLevels = [];
+    const matrix = Array(s.length).fill('');
 
     for (let j = 0; j < chosen.length; j++) {
       const g = p[j];
-      const rawText = chosen[j].item.s[g * 2 + ((r + chosen[j].origIdx) % 2)].trim();
+      const subIdx = (r + chosen[j].origIdx) % 2;
+      const levelIdx = g * 2 + subIdx;
+      const levelLabel = levels[levelIdx];
+      const rawText = chosen[j].item.s[levelIdx].trim();
       const varied = diversifySentence(rawText, r, j, usedSentences);
       const candidateText = [...selectedParts, varied].join(' ');
       if (bytes(candidateText) <= maxB || selectedParts.length === 0) {
         selectedParts.push(varied);
-        selectedLevels.push(['상', '중', '하'][g]);
+        selectedLevels.push(levelLabel);
+        matrix[chosen[j].origIdx] = levelLabel;
       } else {
         break;
       }
@@ -1699,7 +1713,8 @@ async function combineStatements() {
 
     return {
       rank: r + 1,
-      p: selectedLevels.join(''),
+      p: selectedLevels.join('·'),
+      matrix,
       text: selectedParts.join(' ')
     };
   });
@@ -1708,12 +1723,75 @@ async function combineStatements() {
 }
 
 function renderRows() {
-  let b = $('results');
+  const head = $('resultsHead');
+  const b = $('results');
+  head.replaceChildren();
   b.replaceChildren();
+
+  const cols = activeCriteria.length
+    ? activeCriteria
+    : items.filter(x => x.on).map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
+
+  const tr1 = node('tr', '', head);
+  const thRank = node('th', '순위', tr1);
+  thRank.style.width = '56px';
+  thRank.style.textAlign = 'center';
+
+  if (cols.length > 0) {
+    thRank.rowSpan = 2;
+    const thGroup = node('th', `반영 조합 (선택 ${cols.length}개 성취기준 중 최대 4개 반영)`, tr1);
+    thGroup.colSpan = cols.length;
+    thGroup.className = 'matrixGroupTh';
+
+    const thText = node('th', '교과세특 (직접 수정 가능)', tr1);
+    thText.rowSpan = 2;
+    thText.style.minWidth = '340px';
+
+    const thByte = node('th', '글자 / 바이트', tr1);
+    thByte.rowSpan = 2;
+    thByte.style.width = '120px';
+
+    const tr2 = node('tr', '', head);
+    cols.forEach(c => {
+      const thSub = node('th', c.short, tr2);
+      thSub.className = 'matrixSubTh';
+      thSub.title = c.t;
+    });
+  } else {
+    const thComb = node('th', '반영 조합', tr1);
+    thComb.style.width = '135px';
+    node('th', '교과세특 (직접 수정 가능)', tr1);
+    const thByte = node('th', '글자 / 바이트', tr1);
+    thByte.style.width = '125px';
+  }
+
   rows.forEach(x => {
     let tr = node('tr', '', b);
-    node('td', x.rank, tr);
-    node('td', x.p, tr);
+    const tdRank = node('td', x.rank, tr);
+    tdRank.style.textAlign = 'center';
+    tdRank.style.fontWeight = '700';
+
+    if (cols.length > 0) {
+      const mat = Array.isArray(x.matrix) ? x.matrix : Array(cols.length).fill('');
+      for (let idx = 0; idx < cols.length; idx++) {
+        const tdMat = node('td', '', tr);
+        tdMat.className = 'matrixCell';
+        const val = mat[idx] || '';
+        if (val) {
+          const badge = node('span', val, tdMat);
+          const tier = val.startsWith('상') ? 'lvl-high' : val.startsWith('중') ? 'lvl-mid' : 'lvl-low';
+          badge.className = 'lvlBadge ' + tier;
+          tdMat.title = `${cols[idx].t} → ${val}`;
+        } else {
+          const dash = node('span', '·', tdMat);
+          dash.className = 'lvl-empty';
+          tdMat.title = `${cols[idx].t} (미반영)`;
+        }
+      }
+    } else {
+      node('td', x.p, tr);
+    }
+
     let t = node('textarea', '', node('td', '', tr));
     t.value = x.text;
     let c = node('td', '', tr);
@@ -1739,7 +1817,20 @@ $('csv').onclick = async () => {
   if (!rows.length) return showAlert('먼저 세특을 생성하세요.');
   if (rows.some(x => bytes(x.text) > 1500)) return showAlert('1500바이트를 초과한 기록을 수정하세요.');
   let esc = v => '"' + String(v).replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"';
-  let data = [['순위', '수준 조합', '교과세특', '글자 수', '나이스 기준 바이트'], ...rows.map(x => [x.rank, x.p, x.text, len(x.text), bytes(x.text)])]
+  const cols = activeCriteria.length
+    ? activeCriteria
+    : items.filter(x => x.on).map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
+  const header = cols.length
+    ? ['순위', ...cols.map(c => c.short), '교과세특', '글자 수', '나이스 기준 바이트']
+    : ['순위', '수준 조합', '교과세특', '글자 수', '나이스 기준 바이트'];
+  const bodyRows = rows.map(x => {
+    if (cols.length) {
+      const mat = Array.isArray(x.matrix) ? cols.map((_, idx) => x.matrix[idx] || '') : Array(cols.length).fill('');
+      return [x.rank, ...mat, x.text, len(x.text), bytes(x.text)];
+    }
+    return [x.rank, x.p, x.text, len(x.text), bytes(x.text)];
+  });
+  let data = [header, ...bodyRows]
     .map(r => r.map(esc).join(','))
     .join('\r\n');
   let url = URL.createObjectURL(new Blob(['\ufeff' + data], { type: 'text/csv;charset=utf-8' })),
@@ -2073,6 +2164,7 @@ function snapshot() {
     stage,
     fields: fields.map(k => $(k).value),
     items,
+    activeCriteria,
     rows,
     filter: $('filter').value,
     customDraft: $('custom').value,
@@ -2089,6 +2181,9 @@ function restoreProject(d) {
   }
   fields.forEach((k, i) => $(k).value = d.fields[i]);
   items = d.items;
+  activeCriteria = Array.isArray(d.activeCriteria)
+    ? d.activeCriteria
+    : items.filter(x => x.on).map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
   rows = d.rows;
   subjectOptions();
   $('filter').value = typeof d.filter === 'string' ? d.filter : '';
