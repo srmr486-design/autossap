@@ -791,8 +791,8 @@ td textarea {
       <input id="aiModel" value="gemini-3.5-flash-lite" placeholder="모델 직접 입력 또는 조회" list="aiModels">
       <datalist id="aiModels">
         <option value="gemini-3.5-flash-lite">
+        <option value="gemini-3.5-flash">
         <option value="gemini-3.5-pro">
-        <option value="gemini-2.5-flash">
       </datalist>
     </label>
     <label>API 연결 방식
@@ -1013,6 +1013,25 @@ td textarea {
     <div class="noticeBox warnBox">
       <p class="warn" style="margin:0;">역량별 후보 진술문입니다. 관찰하지 않은 행동은 반드시 삭제하거나 수정하세요. 순위는 인지적 성취 수준에만 적용하며 정의적 역량은 순위와 무관합니다. 모둠·보고서 등 활동 유형은 입력 내용에서 추정합니다.</p>
     </div>
+    <div class="resultsToolbar" style="margin-bottom:16px;">
+      <div class="toolbarRow" style="margin:0;flex-wrap:wrap;gap:14px;">
+        <label class="inlineField" style="margin:0;">
+          학생당 반영 성취기준 수
+          <select id="maxStandards" style="width:auto;">
+            <option value="0" selected>자동 맞춤 (1,500B 이내 최대 반영)</option>
+            <option value="2">최대 2개 선택 조합</option>
+            <option value="3">최대 3개 선택 조합</option>
+            <option value="4">최대 4개 선택 조합</option>
+            <option value="5">최대 5개 선택 조합</option>
+          </select>
+        </label>
+        <label class="inlineField" style="margin:0;cursor:pointer;">
+          <input type="checkbox" id="antiDupAuto" checked style="width:17px;height:17px;accent-color:var(--accent);">
+          중복 문장 표현 자동 다양화 적용
+        </label>
+      </div>
+      <small>여러 성취기준 선택 시 학생별로 서로 다른 성취기준 조합을 배정하고, 1,500바이트를 넘지 않도록 자동 조절하며 중복 표현을 다르게 바꿉니다.</small>
+    </div>
     <div id="statements"></div>
     <p hidden><button id="combine">학생별 세특 조합</button></p>
   </section>
@@ -1023,6 +1042,8 @@ td textarea {
     <div class="resultsToolbar">
       <div class="toolbarRow" style="margin:0;">
         <label class="inlineField">바이트 제한 <input id="limit" type="number" value="1500" readonly style="width:90px;"></label>
+        <button id="reDiversify" class="secondary">표현 다양화 다시 적용</button>
+        <button id="aiPolish" class="secondary">AI 문장 다듬기 (중복 회피)</button>
         <button id="csv">CSV 다운로드</button>
         <button id="save" class="secondary">브라우저에 작업 저장</button>
       </div>
@@ -1033,7 +1054,7 @@ td textarea {
         <thead>
           <tr>
             <th style="width:65px;">순위</th>
-            <th style="width:95px;">수준 조합</th>
+            <th style="width:135px;">반영 조합</th>
             <th>교과세특 (직접 수정 가능)</th>
             <th style="width:130px;">글자 / 바이트</th>
           </tr>
@@ -1554,6 +1575,127 @@ function len(s) { return Array.from(s).length; }
 function bytes(s) { return new TextEncoder().encode(s.replace(/\r\n|\r|\n/g, "\r\n")).length; }
 function limit() { return Math.max(1, Math.min(1500, Number($('limit').value) || 1500)); }
 
+/* Sentence Anti-Duplication & Phrasing Variation Engine */
+const phraseSynGroups = [
+  ['분석함', '파악함', '고찰함', '면밀히 살핌', '탐구함'],
+  ['설명함', '서술함', '제시함', '논리적으로 풀어냄', '정리하여 나타냄'],
+  ['비교함', '대조하여 살핌', '차이점을 규명함', '비교·검토함', '상호 비교함'],
+  ['적용함', '활용함', '실제 과제에 반영함', '구현함', '적극 도입함'],
+  ['정리함', '체계화함', '요약하여 구성함', '구조화함', '명료하게 다듬음'],
+  ['확인함', '점검함', '검증함', '살펴봄', '파악함'],
+  ['제안함', '도출함', '고안함', '마련함', '구상함'],
+  ['판단함', '평가함', '검토함', '가늠함', '판별함'],
+  ['구분함', '분류함', '식별함', '구별함', '나누어 파악함'],
+  ['해석함', '의미를 도출함', '분석적으로 이해함', '풀어냄', '통찰함'],
+  ['수행함', '실천함', '진행함', '완수함', '이행함'],
+  ['참여함', '임함', '함께함', '동참함', '역할을 다함'],
+  ['드러냄', '나타냄', '보여줌', '발휘함', '입증함']
+];
+
+const connectiveSynGroups = [
+  ['하고 ', '하며 ', '한 뒤 ', '하면서 '],
+  ['하여 ', '함으로써 ', '해 ', '한 바탕으로 '],
+  ['통해 ', '바탕으로 ', '기반으로 ', '활용해 '],
+  ['관점에서 ', '측면에서 ', '시각에서 ', '기준으로 '],
+  ['과정에서 ', '단계에서 ', '수행 중 ', '활동을 통해 '],
+  ['근거를 ', '이유를 ', '타당성을 ', '논거를 '],
+  ['특징을 ', '특성을 ', '핵심 요소를 ', '주요 성질을 '],
+  ['결과를 ', '산출물을 ', '수행 결과를 ', '분석 결과를 ']
+];
+
+function diversifySentence(sentence, seed, usedSentences) {
+  let out = sentence.trim();
+  if (!out) return out;
+
+  // Apply connective & noun phrase variations based on seed
+  connectiveSynGroups.forEach((group, gIdx) => {
+    for (let k = 0; k < group.length; k++) {
+      const token = group[k];
+      if (out.includes(token)) {
+        const pick = group[(seed + gIdx + k) % group.length];
+        if (pick !== token) {
+          out = out.replace(token, pick);
+          break;
+        }
+      }
+    }
+  });
+
+  // Apply Korean nominal-ending (~함) verb variations per sub-sentence
+  const parts = out.split(/(?<=\.)\s+/);
+  const variedParts = parts.map((part, pIdx) => {
+    let p = part;
+    phraseSynGroups.forEach((group, gIdx) => {
+      for (let k = 0; k < group.length; k++) {
+        const verb = group[k];
+        const rx = new RegExp(verb + '(?=\\.|\\s|$)');
+        if (rx.test(p)) {
+          const nextVerb = group[(seed + pIdx * 2 + gIdx + 1) % group.length];
+          p = p.replace(rx, nextVerb);
+          break;
+        }
+      }
+    });
+    return p;
+  });
+  out = variedParts.join(' ');
+
+  // Guarantee uniqueness if an identical sentence was already used
+  let guard = 0;
+  while (usedSentences.has(out) && guard < 12) {
+    guard++;
+    const s2 = seed + guard * 3;
+    let candidate = out;
+    phraseSynGroups.forEach((group, gIdx) => {
+      for (let k = 0; k < group.length; k++) {
+        const verb = group[k];
+        const rx = new RegExp(verb + '(?=\\.|\\s|$)');
+        if (rx.test(candidate)) {
+          const nextVerb = group[(s2 + gIdx + k + 1) % group.length];
+          if (nextVerb !== verb) {
+            candidate = candidate.replace(rx, nextVerb);
+            break;
+          }
+        }
+      }
+    });
+    if (candidate !== out) {
+      out = candidate;
+    } else {
+      // Subtle structural connective shift while preserving factual meaning
+      out = out
+        .replace(/^([^.]+)\.\s+([^.]+)\.$/, (_, sA, sB) => `${sA} 과정을 거치며 ${sB}.`)
+        .replace(/(\S+)을\s+기반으로/, '$1에 근거하여');
+      if (usedSentences.has(out)) {
+        out = out.replace(/\.$/, ' 모습을 보임.');
+      }
+    }
+  }
+  usedSentences.add(out);
+  return out;
+}
+
+function trimToByteLimit(text, maxB) {
+  if (bytes(text) <= maxB) return text;
+  const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
+  let acc = '';
+  for (const s of sentences) {
+    const next = acc ? acc + ' ' + s : s;
+    if (bytes(next) <= maxB) {
+      acc = next;
+    } else {
+      break;
+    }
+  }
+  if (acc && bytes(acc) <= maxB) return acc;
+  // Fallback character-by-character safe trim if a single sentence exceeds maxB
+  let chars = Array.from(text);
+  while (chars.length && bytes(chars.join('')) > maxB) {
+    chars.pop();
+  }
+  return chars.join('').trim();
+}
+
 function pattern(r, q, m) {
   let g = r < q[0] ? 0 : r < q[0] + q[1] ? 1 : 2;
   if (g === 1) return Array(m).fill(1);
@@ -1561,6 +1703,121 @@ function pattern(r, q, m) {
   let k = size <= 1 ? 0 : Math.round(m * (g === 0 ? pos : size - 1 - pos) / size);
   k = Math.min(m - 1, k);
   return g === 0 ? [...Array(m - k).fill(0), ...Array(k).fill(1)] : [...Array(k).fill(1), ...Array(m - k).fill(2)];
+}
+
+/* Select non-overlapping subsets of standards per student that fit within 1500 bytes */
+function pickSubsetIndices(totalCount, rank, maxPick) {
+  if (totalCount <= 1) return [0];
+  const target = maxPick > 0 ? Math.min(totalCount, maxPick) : totalCount;
+  // Use coprime stride rotation so consecutive students get distinct combinations
+  const stride = totalCount > 2 ? (totalCount % 2 === 0 ? 3 : 2) : 1;
+  const start = (rank * stride) % totalCount;
+  const ordered = [];
+  for (let i = 0; i < totalCount; i++) {
+    ordered.push((start + i) % totalCount);
+  }
+  // Keep original curriculum order for natural reading flow
+  return ordered.slice(0, target).sort((a, b) => a - b);
+}
+
+let lastVariedCount = 0;
+
+async function combineStatements() {
+  let q = counts(), s = items.filter(x => x.on);
+  if (!q || !s.length || s.some(x => x.s.length !== 6 || x.s.some(v => !v.trim()))) {
+    await showAlert('설정 및 진술문을 확인하세요.');
+    return false;
+  }
+  if (rows.length && !(await showConfirm('기존 학생별 기록을 다시 생성할까요?'))) return true;
+
+  const maxB = limit();
+  const maxPick = Number($('maxStandards')?.value || 0);
+  const doDiversify = $('antiDupAuto')?.checked !== false;
+  const usedSentences = new Set();
+  let variedCount = 0;
+
+  rows = Array.from({ length: Number($('n').value) }, (_, r) => {
+    const chosenIdx = pickSubsetIndices(s.length, r, maxPick);
+    const p = pattern(r, q, chosenIdx.length);
+    const localUsed = new Set();
+    const selectedPieces = [];
+    const appliedLevels = [];
+
+    for (let idxPos = 0; idxPos < chosenIdx.length; idxPos++) {
+      const stdIndex = chosenIdx[idxPos];
+      const g = p[idxPos];
+      const rawStmt = s[stdIndex].s[g * 2 + ((r + stdIndex) % 2)].trim();
+      let finalStmt = rawStmt;
+
+      if (doDiversify) {
+        // Diversify each sentence inside the statement to avoid both intra-student and inter-student duplicates
+        const subSentences = rawStmt.split(/(?<=\.)\s+/).filter(Boolean);
+        const variedSubs = subSentences.map((sub, subIdx) => {
+          const varied = diversifySentence(sub, r * 7 + stdIndex * 3 + subIdx, usedSentences);
+          if (varied !== sub) variedCount++;
+          localUsed.add(varied);
+          return varied;
+        });
+        finalStmt = variedSubs.join(' ');
+      }
+
+      const candidateJoined = [...selectedPieces, finalStmt].join(' ');
+      if (bytes(candidateJoined) <= maxB) {
+        selectedPieces.push(finalStmt);
+        const codeMatch = s[stdIndex].t.match(/^\[([^\]]+)\]/);
+        const labelPrefix = codeMatch ? codeMatch[1] : `${stdIndex + 1}번`;
+        appliedLevels.push(`${labelPrefix}(${['상', '중', '하'][g]})`);
+      } else if (selectedPieces.length === 0) {
+        // Ensure at least 1 standard fits even if the single draft is slightly over maxB
+        selectedPieces.push(trimToByteLimit(finalStmt, maxB));
+        const codeMatch = s[stdIndex].t.match(/^\[([^\]]+)\]/);
+        const labelPrefix = codeMatch ? codeMatch[1] : `${stdIndex + 1}번`;
+        appliedLevels.push(`${labelPrefix}(${['상', '중', '하'][g]})`);
+        break;
+      } else {
+        // Stop adding more standards once 1,500-byte limit is reached
+        break;
+      }
+    }
+
+    return {
+      rank: r + 1,
+      p: appliedLevels.join(', '),
+      text: selectedPieces.join(' ')
+    };
+  });
+
+  lastVariedCount = variedCount;
+  renderRows();
+  return true;
+}
+
+function renderRows() {
+  let b = $('results');
+  b.replaceChildren();
+  rows.forEach(x => {
+    let tr = node('tr', '', b);
+    node('td', x.rank, tr);
+    let comboTd = node('td', x.p, tr);
+    comboTd.style.fontSize = '0.84em';
+    let t = node('textarea', '', node('td', '', tr));
+    t.value = x.text;
+    let c = node('td', '', tr);
+    c.className = 'byteCell';
+    function update() {
+      c.textContent = `${len(x.text)}자 / ${bytes(x.text)}B`;
+      c.className = 'byteCell' + (bytes(x.text) > 1500 ? ' warn' : '');
+    }
+    t.oninput = () => { x.text = t.value; update(); summary(); };
+    update();
+  });
+  summary();
+}
+
+function summary() {
+  let bo = rows.filter(x => bytes(x.text) > 1500).length;
+  const dupBadge = lastVariedCount > 0 ? ` · 중복 표현 ${lastVariedCount}건 변형됨` : '';
+  $('summary').textContent = `${rows.length}명 생성 · 1500바이트 초과 ${bo}명${dupBadge}`;
 }
 
 async function combineStatements() {
@@ -1878,17 +2135,59 @@ $('combine').onclick = async () => {
   if (await combineStatements()) showStage(4, true);
 };
 
-$('fillActivities').onclick = async () => {
-  let selected = items.filter(x => x.on);
-  if (!selected.length) return showAlert('성취기준을 먼저 선택하세요.');
-  if (selected.some(x => x.act.trim()) && !(await showConfirm('기존 학습활동을 모두 기본 추천 활동으로 바꿀까요?'))) return;
-  selected.forEach(x => {
-    x.act = recommendations(x)[0];
-    x.s = [];
-    x.tags = [];
+$('reDiversify').onclick = async () => {
+  if (!rows.length) return showAlert('먼저 학생별 세특을 생성하세요.');
+  const usedSentences = new Set();
+  let variedCount = 0;
+  const maxB = limit();
+  rows.forEach((row, r) => {
+    const subSentences = row.text.split(/(?<=\.)\s+/).filter(Boolean);
+    const variedSubs = subSentences.map((sub, subIdx) => {
+      const varied = diversifySentence(sub, (r + 1) * 11 + subIdx * 5, usedSentences);
+      if (varied !== sub) variedCount++;
+      return varied;
+    });
+    row.text = trimToByteLimit(variedSubs.join(' '), maxB);
   });
-  invalidate(2);
-  render();
+  lastVariedCount += variedCount;
+  renderRows();
+  await showAlert(`총 ${variedCount}개 문장의 표현을 새롭게 변형하여 중복을 피했습니다.`);
+};
+
+$('aiPolish').onclick = async () => {
+  if (!rows.length) return showAlert('먼저 학생별 세특을 생성하세요.');
+  if (!$('aiKey').value.trim()) {
+    await showAlert('설정(⚙)에서 Gemini API 키를 먼저 입력하세요.');
+    $('uiDialog').showModal();
+    return;
+  }
+  if (!(await showConfirm(`현재 생성된 ${rows.length}명의 교과세특 문장을 Gemini AI로 자연스럽게 다듬고 중복 표현을 제거할까요?\n(1,500바이트 이내로 자동 유지됩니다.)`))) return;
+
+  await aiLock(async () => {
+    const maxB = limit();
+    const batchSize = 5;
+    let updated = 0;
+    for (let i = 0; i < rows.length; i += batchSize) {
+      const slice = rows.slice(i, i + batchSize);
+      aiStatus(`AI 문장 다듬기 중 (${Math.min(i + batchSize, rows.length)}/${rows.length}명)…`);
+      const prompt = `당신은 한국 중고등학교 교과세특 문장 윤문 전문가다. 아래 JSON 배열의 각 학생 교과세특 초안을 검토하여, 학생들 간에 겹치거나 반복되는 서술어·연결어미·문장 구조를 자연스럽게 다양화하여 다듬어라.\n규칙:\n1. 사실 내용, 교과 개념, 수행 활동은 절대 임의로 추가하거나 왜곡하지 말 것.\n2. 모든 문장은 한국어 명사형 종결(~함, ~보임)로 자연스럽게 연결할 것.\n3. 각 학생의 결과물은 반드시 ${maxB}바이트(UTF-8 기준 약 480자) 이하로 유지할 것.\n4. 입력과 동일한 rank 순서를 유지하여 JSON 배열만 반환: [{"rank":1,"text":"다듬어진 세특"}]\n데이터:\n${JSON.stringify(slice.map(r => ({ rank: r.rank, text: r.text })))}`;
+      const raw = await gemini(prompt, true);
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        parsed.forEach(item => {
+          const target = rows.find(r => r.rank === item.rank);
+          if (target && typeof item.text === 'string' && item.text.trim()) {
+            target.text = trimToByteLimit(item.text.trim(), maxB);
+            updated++;
+          }
+        });
+      }
+    }
+    lastVariedCount = updated;
+    renderRows();
+    aiStatus('AI 문장 다듬기 완료');
+    setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3000);
+  });
 };
 
 showStage(0);
