@@ -697,16 +697,26 @@ td textarea {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 }
 
-#uiDialog {
+dialog {
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 16px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+}
+
+dialog[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 100;
+}
+
+#uiDialog {
   width: min(480px, calc(100% - 28px));
   padding: 24px;
   max-height: 88vh;
   overflow-y: auto;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
 }
 
 #uiDialog::backdrop {
@@ -797,13 +807,10 @@ td textarea {
 
 /* Custom Toast / Confirm Modal (No native alert/confirm) */
 #msgDialog {
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line);
   border-radius: 14px;
   width: min(400px, calc(100% - 32px));
   padding: 22px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+  z-index: 120;
 }
 #msgDialog::backdrop {
   background: rgba(15, 23, 42, 0.5);
@@ -1166,7 +1173,7 @@ td textarea {
 </main>
 
 <script>
-(() => {
+(function initApp() {
   const $ = id => document.getElementById(id);
 
   function node(tag, txt, parent) {
@@ -1176,41 +1183,76 @@ td textarea {
     return e;
   }
 
-  /* Custom Non-blocking Dialog Helpers (Replaces native alert/confirm) */
+  /* Safe Dialog Helpers with Fallback for Sandboxed Iframes */
+  function openModal(dlg) {
+    if (!dlg) return;
+    try {
+      if (typeof dlg.showModal === 'function') {
+        if (!dlg.open) dlg.showModal();
+      } else {
+        dlg.setAttribute('open', '');
+      }
+    } catch (e) {
+      dlg.setAttribute('open', '');
+    }
+  }
+
+  function closeModal(dlg) {
+    if (!dlg) return;
+    try {
+      if (typeof dlg.close === 'function' && dlg.open) {
+        dlg.close();
+      } else {
+        dlg.removeAttribute('open');
+      }
+    } catch (e) {
+      dlg.removeAttribute('open');
+    }
+  }
+
   function showAlert(msg) {
     return new Promise(resolve => {
       const dlg = $('msgDialog');
+      if (!dlg) { resolve(); return; }
       $('msgText').textContent = msg;
       $('msgCancel').hidden = true;
       $('msgOk').textContent = '확인';
+      let done = false;
       const cleanup = () => {
+        if (done) return;
+        done = true;
         $('msgOk').onclick = null;
         dlg.onclose = null;
+        closeModal(dlg);
         resolve();
       };
-      $('msgOk').onclick = () => { dlg.close(); cleanup(); };
+      $('msgOk').onclick = cleanup;
       dlg.onclose = cleanup;
-      if (!dlg.open) dlg.showModal();
+      openModal(dlg);
     });
   }
 
   function showConfirm(msg) {
     return new Promise(resolve => {
       const dlg = $('msgDialog');
+      if (!dlg) { resolve(true); return; }
       $('msgText').textContent = msg;
       $('msgCancel').hidden = false;
       $('msgOk').textContent = '확인';
-      let result = false;
-      const cleanup = () => {
+      let done = false;
+      const finish = (val) => {
+        if (done) return;
+        done = true;
         $('msgOk').onclick = null;
         $('msgCancel').onclick = null;
         dlg.onclose = null;
-        resolve(result);
+        closeModal(dlg);
+        resolve(val);
       };
-      $('msgOk').onclick = () => { result = true; dlg.close(); cleanup(); };
-      $('msgCancel').onclick = () => { result = false; dlg.close(); cleanup(); };
-      dlg.onclose = cleanup;
-      if (!dlg.open) dlg.showModal();
+      $('msgOk').onclick = () => finish(true);
+      $('msgCancel').onclick = () => finish(false);
+      dlg.onclose = () => finish(false);
+      openModal(dlg);
     });
   }
 
@@ -1593,7 +1635,10 @@ td textarea {
     sections.forEach((e, i) => { e.hidden = i !== n; });
     $("progress").textContent = `STEP ${n + 1} / 5 · ${["기초 설정", "성취기준 선택", "학습활동 입력", "수준별 진술문", "학생별 기록"][n]}`;
     updateStepper(n);
-    if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (scroll) {
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      catch (e) { window.scrollTo(0, 0); }
+    }
   }
 
   function invalidate(n) {
@@ -2236,7 +2281,7 @@ td textarea {
     }
     if ($('aiMode').value === 'ai' && !$('aiKey').value.trim()) {
       await showAlert('Gemini AI 모드에서는 API 키가 필요합니다. 설정 창에서 키를 입력하거나 생성 방식을 "오프라인 규칙"으로 변경하세요.');
-      $('uiDialog').showModal();
+      openModal($('uiDialog'));
       return;
     }
     await aiLock(async () => {
@@ -2257,7 +2302,7 @@ td textarea {
   async function regenerateAI(x) {
     if ($('aiMode').value === 'ai' && !$('aiKey').value.trim()) {
       await showAlert('Gemini AI 모드에서는 API 키가 필요합니다. 설정 창에서 키를 입력하거나 생성 방식을 "오프라인 규칙"으로 변경하세요.');
-      $('uiDialog').showModal();
+      openModal($('uiDialog'));
       return;
     }
     await aiLock(async () => {
@@ -2586,8 +2631,9 @@ td textarea {
       if (d) {
         restoreProject(JSON.parse(d));
       } else {
-        const legacy = JSON.parse(localStorage.getItem('setuk-v1'));
-        if (!legacy) return showAlert('저장된 작업이 없습니다.');
+        const legacyRaw = localStorage.getItem('setuk-v1');
+        if (!legacyRaw) return showAlert('저장된 작업이 없습니다.');
+        const legacy = JSON.parse(legacyRaw);
         fields.forEach((k, i) => { $(k).value = legacy.fields[i]; });
         items = legacy.items;
         rows = legacy.rows;
@@ -2699,9 +2745,10 @@ td textarea {
     });
   });
 
-  $('settingsGear').onclick = () => $('uiDialog').showModal();
-  $('modeBadge').onclick = () => $('uiDialog').showModal();
-  $('uiClose').onclick = $('uiDone').onclick = () => $('uiDialog').close();
+  $('settingsGear').onclick = () => openModal($('uiDialog'));
+  $('modeBadge').onclick = () => openModal($('uiDialog'));
+  $('uiClose').onclick = () => closeModal($('uiDialog'));
+  $('uiDone').onclick = () => closeModal($('uiDialog'));
   $('uiReset').onclick = () => { cfg = { ...defaults }; syncUI(); };
 
   /* Initial Boot */
