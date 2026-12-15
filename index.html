@@ -823,6 +823,68 @@ dialog[open] {
   gap: 8px;
 }
 
+/* Welcome & Clean Start Modal */
+#welcomeDialog {
+  border-radius: 16px;
+  width: min(560px, calc(100% - 28px));
+  padding: 24px 26px;
+  max-height: 90vh;
+  overflow-y: auto;
+  z-index: 115;
+}
+#welcomeDialog::backdrop {
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(2px);
+}
+#welcomeDialog h2 {
+  margin-top: 0;
+  font-size: 1.25em;
+  color: var(--heading);
+}
+.welcomeSteps {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.welcomeSteps li {
+  background: var(--panel-sub);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+.welcomeSteps li strong {
+  color: var(--heading);
+  margin-right: 6px;
+}
+.welcomeWarn {
+  background: var(--warn-bg);
+  border: 1px solid #fde68a;
+  border-left: 4px solid var(--warn);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 14px 0 18px 0;
+  font-size: 0.9em;
+  line-height: 1.55;
+}
+.welcomeWarn strong {
+  color: var(--warn);
+  display: block;
+  margin-bottom: 4px;
+}
+.welcomeActions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
 @media (max-width: 720px) {
   main {
     padding: 14px;
@@ -955,6 +1017,32 @@ dialog[open] {
   </div>
 </dialog>
 
+<!-- Initial Welcome & Clean-Reset Dialog -->
+<dialog id="welcomeDialog" aria-labelledby="welcomeTitle">
+  <h2 id="welcomeTitle">교과세특 자동 작성 도구 사용 안내</h2>
+  <p style="margin:0 0 10px 0;font-size:0.93em;color:var(--muted);">
+    본 도구는 2022 개정 교육과정 성취기준을 바탕으로 학생별 교과 세부능력 및 특기사항 초안을 체계적으로 구성하도록 돕습니다.
+  </p>
+
+  <ul class="welcomeSteps">
+    <li><strong>STEP 01 기초 설정</strong>학교급(중·고·특성화고), 과목, 학생 수 및 상·중·하 인원 비율을 설정합니다.</li>
+    <li><strong>STEP 02 성취기준 선택</strong>수업에서 다룬 성취기준을 선택하거나 엑셀·직접 입력으로 등록합니다.</li>
+    <li><strong>STEP 03 학습활동 입력</strong>성취기준별 추천 활동을 선택하거나 실제 수업·탐구 활동을 입력합니다.</li>
+    <li><strong>STEP 04 수준별 진술문</strong>상1~하2 단계별 후보 진술문(약 130자 이내)을 생성하고 내용을 다듬습니다.</li>
+    <li><strong>STEP 05 학생별 기록</strong>최대 4개 성취기준을 중복 없이 조합하여 1,500바이트 이내로 완성합니다.</li>
+  </ul>
+
+  <div class="welcomeWarn">
+    <strong>⚠ 교과세특 기재 유의사항 (필수 확인)</strong>
+    교과세특은 학생의 학업 역량과 성장 과정을 증명하는 공식 학교생활기록부 자료입니다. 자동 생성된 문장은 초안일 뿐이므로, <b>반드시 교사가 실제 관찰한 학생의 수업 참여, 수행 과정 및 결과물과 비교·대조하여 사실에 맞게 수정한 뒤</b> 나이스(NEIS)에 반영해 주세요.
+  </div>
+
+  <div class="welcomeActions">
+    <small style="margin-right:auto;">확인을 누르면 이전 임시 캐시를 비우고 초기화된 상태로 시작합니다.</small>
+    <button type="button" id="welcomeConfirm">확인</button>
+  </div>
+</dialog>
+
 <main>
   <div class="topbar">
     <div class="projectbar">
@@ -1063,7 +1151,8 @@ dialog[open] {
     <div class="noticeBox">
       <p style="margin-top:0;"><strong>2022 개정 교육과정 성취기준 내장 안내:</strong> 기초 설정에서 선택 가능한 중학교(13개 과목)·고등학교(31개 과목)·특성화고·마이스터고 전문교과(5개 계열 35개 주요 과목)의 영역별 성취기준이 기본 탑재되어 있습니다. 전체 원문은 <a href="https://www.ncic.re.kr/" target="_blank" rel="noopener noreferrer">국가교육과정정보센터(NCIC)</a>에서 확인할 수 있으며, 별도 성취기준 목록이 필요한 경우 엑셀/CSV 일괄 등록 또는 하단 직접 추가를 이용할 수 있습니다.</p>
       <p>
-        <button type="button" id="template" class="sm">엑셀 예시 양식 다운로드</button>
+        <button type="button" id="template" class="sm">엑셀 예시 양식 다운로드 (.xlsx)</button>
+        <button type="button" id="templateCsv" class="secondary sm">CSV 예시 양식 다운로드 (.csv)</button>
         <button type="button" id="import" class="secondary sm">성취기준 엑셀/CSV 업로드</button>
         <input type="file" id="txtfile" accept=".xlsx,.csv,text/csv" hidden>
         <span id="importStatus" role="status" class="warn"></span>
@@ -1195,26 +1284,23 @@ dialog[open] {
     return e;
   }
 
+  /* Safe Dialog Helpers (with Fallback for Sandboxed Previews) */
   function openModal(dlg) {
     if (!dlg) return;
-    if (typeof dlg.showModal === 'function') {
-      try {
-        if (!dlg.open) dlg.showModal();
-        return;
-      } catch (e) {}
+    try {
+      if (!dlg.open) dlg.showModal();
+    } catch (e) {
+      dlg.setAttribute('open', '');
     }
-    dlg.setAttribute('open', 'open');
   }
 
   function closeModal(dlg) {
     if (!dlg) return;
-    if (typeof dlg.close === 'function') {
-      try {
-        if (dlg.open) dlg.close();
-        return;
-      } catch (e) {}
+    try {
+      if (dlg.open) dlg.close();
+    } catch (e) {
+      dlg.removeAttribute('open');
     }
-    dlg.removeAttribute('open');
   }
 
   function showAlert(msg) {
@@ -1225,9 +1311,8 @@ dialog[open] {
       $('msgOk').textContent = '확인';
       const cleanup = () => {
         $('msgOk').onclick = null;
-        $('msgCancel').onclick = null;
         closeModal(dlg);
-        resolve(true);
+        resolve();
       };
       $('msgOk').onclick = cleanup;
       openModal(dlg);
@@ -3448,11 +3533,45 @@ dialog[open] {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  $('template').onclick = () => {
+  $('template').onclick = async () => {
+    try {
+      const b64 = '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';
+      const bin = atob(b64);
+      const bytesArr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytesArr[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytesArr], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '성취기준_엑셀입력양식.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (e) {
+      await showAlert('엑셀 양식 다운로드 오류: ' + e.message);
+    }
+  };
+
+  $('templateCsv').onclick = () => {
+    const sampleRows = [
+      ['성취기준 코드', '성취기준 내용'],
+      ['12정01-01', '유무선 네트워크 특성 이해 및 시스템 간 공유·협력·소통을 위한 네트워크 구성'],
+      ['12정02-03', '빅데이터 개념과 특징 이해 및 문제 해결에 적합한 데이터 수집'],
+      ['12정03-04', '자료형 종류와 특성 이해 및 적합한 자료형을 활용한 프로그램 작성'],
+      ['12정04-02', '기계학습 개념 이해 및 지도학습과 비지도학습 비교·분석'],
+      ['12정05-02', '보호할 정보와 공유할 정보 구분 및 올바른 정보 보호 실천']
+    ];
+    const csvText = sampleRows.map(r => r.map(v => '"' + v.replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    const blob = new Blob(['\ufeff' + csvText], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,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';
-    a.download = '성취기준_엑셀입력양식.xlsx';
+    a.href = url;
+    a.download = '성취기준_입력양식.csv';
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
   $('import').onclick = () => $('txtfile').click();
@@ -3630,12 +3749,48 @@ dialog[open] {
   $('uiDone').onclick = () => closeModal($('uiDialog'));
   $('uiReset').onclick = () => { cfg = { ...defaults }; syncUI(); };
 
+  function purgeAndResetApp() {
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('setuk-criteria-') || k === 'setuk-v15-project' || k === 'setuk-v1')) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach(k => localStorage.removeItem(k));
+    } catch (e) {}
+
+    $('school').value = '고등학교';
+    $('cluster').value = '정보·통신';
+    $('subject').value = '정보';
+    $('n').value = '20';
+    $('a').value = '20';
+    $('b').value = '60';
+    $('c').value = '20';
+    $('limit').value = '1500';
+    $('filter').value = '';
+    $('custom').value = '';
+    $('importStatus').textContent = '';
+
+    reset(false);
+    counts();
+    updateModeBadge();
+    showStage(0, true);
+  }
+
+  $('welcomeConfirm').onclick = () => {
+    purgeAndResetApp();
+    closeModal($('welcomeDialog'));
+  };
+
   /* Initial Boot */
   syncUI();
   reset();
   counts();
   updateModeBadge();
   showStage(0);
+  openModal($('welcomeDialog'));
 })();
 </script>
 </body>
