@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>교과세특 자동생성 프로그램</title>
+<title>교과세특 자동 작성 도구 v26.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1144,8 +1144,9 @@ dialog[open] {
       </select>
     </label>
     <label>사용 모델 ID (직접 입력 가능)
-      <input id="aiModel" list="aiModels" value="gemini-2.5-flash" placeholder="예: gemini-2.5-flash">
+      <input id="aiModel" list="aiModels" value="gemini-3.5-flash-lite" placeholder="예: gemini-3.5-flash-lite">
       <datalist id="aiModels">
+        <option value="gemini-3.5-flash-lite"></option>
         <option value="gemini-2.5-flash"></option>
         <option value="gemini-2.5-flash-lite"></option>
         <option value="gemini-3-flash-preview"></option>
@@ -1222,11 +1223,11 @@ dialog[open] {
 <dialog id="welcomeDialog" aria-labelledby="welcomeTitle">
   <h2 id="welcomeTitle">교과세특 자동 작성 도구 시작 안내</h2>
   <ul class="welcomeSteps">
-    <li><strong>STEP 01 기초 설정</strong>학교급(중·고·특성화고), 과목, 학생 수 및 상·중·하 인원 비율을 설정합니다.</li>
+    <li><strong>STEP 01 기초 설정</strong>학교급(중·고·특성화고), 과목, 학생 수, 학생당 성취기준 개수 및 상·중·하 인원 비율을 설정합니다.</li>
     <li><strong>STEP 02 성취기준 선택</strong>수업에서 다룬 성취기준을 선택하거나 엑셀·직접 입력으로 등록합니다.</li>
     <li><strong>STEP 03 학습활동 입력</strong>성취기준별 추천 활동을 선택하거나 실제 수업·탐구 활동을 입력합니다.</li>
-    <li><strong>STEP 04 수준별 진술문</strong>상1~하2 단계별 후보 진술문(약 130자 이내)을 생성하고 내용을 다듬습니다.</li>
-    <li><strong>STEP 05 학생별 기록</strong>최대 4개 성취기준을 중복 없이 조합하여 1,500바이트 이내로 완성합니다.</li>
+    <li><strong>STEP 04 수준별 진술문</strong>설정한 반영 개수에 맞춰 개당 목표 바이트(1500B ÷ 개수)로 상1~하2 진술문을 생성하고 다듬습니다.</li>
+    <li><strong>STEP 05 학생별 기록</strong>설정한 개수만큼 성취기준을 조합하고 1,500바이트에 가깝게 보정하여 완성합니다.</li>
   </ul>
 
   <div class="welcomeApiBox">
@@ -1308,6 +1309,17 @@ dialog[open] {
       <div class="fieldGroup">
         <label for="n">학생 수 (1~1000명)</label>
         <input id="n" type="number" min="1" max="1000" value="20">
+      </div>
+      <div class="fieldGroup">
+        <label for="perStudent">학생당 반영 성취기준 개수</label>
+        <select id="perStudent">
+          <option value="1">1개 (개당 약 1,500B)</option>
+          <option value="2">2개 (개당 약 749B)</option>
+          <option value="3">3개 (개당 약 499B)</option>
+          <option value="4" selected>4개 (개당 약 374B · 기본)</option>
+          <option value="5">5개 (개당 약 299B)</option>
+          <option value="6">6개 (개당 약 249B)</option>
+        </select>
       </div>
     </div>
 
@@ -1412,7 +1424,7 @@ dialog[open] {
   <section id="sec3" hidden>
     <h2>04 성취기준별 진술문</h2>
     <div class="noticeBox warnBox">
-      <p class="warn" style="margin:0;">2026 교과세특 기재요령 기반 후보 진술문입니다 (문장당 약 130자 · 375바이트 이내 권장). 단순 활동 나열이나 추상적 평가 대신 <strong>관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장</strong>이 드러나도록 작성되며, 관찰하지 않은 행동은 반드시 삭제·수정하세요.</p>
+      <p class="warn" id="stmtBudgetNotice" style="margin:0;">2026 교과세특 기재요령 기반 후보 진술문입니다 (성취기준당 약 125자 · 374바이트 이내 권장). 단순 활동 나열이나 추상적 평가 대신 <strong>관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장</strong>이 드러나도록 작성되며, 관찰하지 않은 행동은 반드시 삭제·수정하세요.</p>
       <div class="guidelinePills">
         <span class="pillRule">① 관찰 근거 (수업·수행평가)</span>
         <span class="pillRule">② 구체적 행동 중심</span>
@@ -1504,7 +1516,7 @@ dialog[open] {
 (() => {
   const $ = id => document.getElementById(id);
   const levels = ['상1', '상2', '중1', '중2', '하1', '하2'];
-  const fields = ['school', 'cluster', 'subject', 'n', 'a', 'b', 'c', 'limit'];
+  const fields = ['school', 'cluster', 'subject', 'n', 'perStudent', 'a', 'b', 'c', 'limit'];
   let items = [];
   let rows = [];
   let activeCriteria = [];
@@ -3412,9 +3424,10 @@ dialog[open] {
           const lintEl = node('div', '', z);
           lintEl.className = 'lintBox';
           const updateStmtMeta = () => {
+            const { maxB, targetChars } = stmtByteBudget();
             const b = bytes(q.value), c = len(q.value);
-            cnt.innerHTML = `<span>권장 ~130자 · 375B</span><span>${c}자 / ${b}B</span>`;
-            cnt.classList.toggle('over', b > 375);
+            cnt.innerHTML = `<span>권장 ~${targetChars}자 · ${maxB}B</span><span>${c}자 / ${b}B</span>`;
+            cnt.classList.toggle('over', b > maxB);
             renderLintBadges(lintEl, q.value);
           };
           updateStmtMeta();
@@ -3594,6 +3607,7 @@ dialog[open] {
     const a = x.act.trim().replace(/위드\s*클라우드/g, '워드클라우드');
     const t = x.t.replace(/^\[[^\]]+\]\s*/, '').trim();
     const v = Number(x.variant) || 0;
+    const { minB, maxB } = stmtByteBudget();
     const word = /워드\s*클라우드|word\s*cloud/i.test(a);
     const food = /음식|먹거리|메뉴/.test(a);
     const topic = food
@@ -3612,7 +3626,7 @@ dialog[open] {
       return Array.from({ length: 6 }, (_, j) => {
         const z = sets[(j + v) % sets.length];
         x.tags.push(z[0]);
-        return trimToByteLimit(z[1 + Math.floor(j / 2)], 375);
+        return expandStatementToBudget(z[1 + Math.floor(j / 2)], x, j, minB, maxB);
       });
     }
 
@@ -3641,7 +3655,7 @@ dialog[open] {
       return Array.from({ length: 6 }, (_, j) => {
         const z = views[(j + v) % views.length];
         x.tags.push(z[0]);
-        return trimToByteLimit(z[1 + Math.floor(j / 2)], 375);
+        return expandStatementToBudget(z[1 + Math.floor(j / 2)], x, j, minB, maxB);
       });
     }
 
@@ -3667,7 +3681,7 @@ dialog[open] {
       const first = b.split('. ')[0].replace(/\.$/, '');
       const q = parts[(j + v) % Math.max(1, parts.length)] || subject;
       const rawStmt = (j % 2 === 0 ? `${q} 수업 활동에서 ${first}.` : `${first}. ${q} 관련 자료를 바탕으로 수행함.`) + ' ' + tails[j];
-      return trimToByteLimit(rawStmt, 375);
+      return expandStatementToBudget(rawStmt, x, j, minB, maxB);
     });
   }
 
@@ -3709,12 +3723,36 @@ dialog[open] {
     let rem = n - floored.reduce((acc, v) => acc + v, 0);
     const order = raw.map((v, i) => ({ i, frac: v - floored[i] })).sort((x, y) => y.frac - x.frac);
     for (let k = 0; k < rem; k++) floored[order[k].i]++;
-    $('counts').textContent = `총 ${n}명 배정 — 상 ${floored[0]}명(${a}%) · 중 ${floored[1]}명(${b}%) · 하 ${floored[2]}명(${c}%)`;
+    const { count: perCnt, maxB, targetChars } = stmtByteBudget();
+    $('counts').textContent = `총 ${n}명 배정 — 상 ${floored[0]}명(${a}%) · 중 ${floored[1]}명(${b}%) · 하 ${floored[2]}명(${c}%) | 학생당 성취기준 ${perCnt}개 (개당 약 ${maxB}B · ~${targetChars}자)`;
+    updateStmtBudgetNotice();
     return floored;
+  }
+
+  function perStudentCount() {
+    const val = Number($('perStudent')?.value);
+    return Number.isInteger(val) && val >= 1 && val <= 6 ? val : 4;
   }
 
   function limit() {
     return Math.max(100, Number($('limit').value) || 1500);
+  }
+
+  function stmtByteBudget() {
+    const count = perStudentCount();
+    const total = limit();
+    const maxB = Math.max(150, Math.floor((total - Math.max(0, count - 1)) / count));
+    const minB = Math.max(120, Math.floor(maxB * 0.90));
+    const targetChars = Math.round(maxB / 3);
+    const minChars = Math.round(minB / 3);
+    return { count, total, maxB, minB, targetChars, minChars };
+  }
+
+  function updateStmtBudgetNotice() {
+    const el = $('stmtBudgetNotice');
+    if (!el) return;
+    const { count, maxB, minChars, targetChars } = stmtByteBudget();
+    el.innerHTML = `2026 교과세특 기재요령 기반 후보 진술문입니다 (학생당 <strong>${count}개</strong> 반영 기준 · 성취기준당 <strong>${minChars}~${targetChars}자 / 최대 ${maxB}바이트</strong> 목표). 단순 활동 나열이나 추상적 평가 대신 <strong>관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장</strong>이 드러나도록 작성되며, 관찰하지 않은 행동은 반드시 삭제·수정하세요.`;
   }
 
   function len(s) {
@@ -3751,6 +3789,114 @@ dialog[open] {
       else break;
     }
     return out.replace(/[,·\s]+$/, '').replace(/\.$/, '') + '함.';
+  }
+
+  function expandStatementToBudget(baseText, x, levelIdx, minB, maxB) {
+    let text = String(baseText || '').replace(/\s+/g, ' ').trim();
+    if (bytes(text) > maxB) return trimToByteLimit(text, maxB);
+    if (bytes(text) >= minB) return text;
+
+    const tier = Math.floor(levelIdx / 2); // 0: 상, 1: 중, 2: 하
+    const subj = $('subject').value.trim() || '교과';
+    const actPhrase = String(x.act || '').trim().split(/[,.\n]/)[0].replace(/(?:하기|해보기|수행하기)$/, '').trim().slice(0, 28) || '수업 과제';
+    const stdCore = String(x.t || '').replace(/^\[[^\]]+\]\s*/, '').replace(/[.。]+$/, '').trim().slice(0, 36);
+    const v = (Number(x.variant) || 0) + levelIdx;
+
+    const pools = [
+      [
+        `${actPhrase} 수행 과정에서 교과 핵심 개념을 실제 자료와 대조해 타당성을 검증하고, 수정 전후의 차이를 근거 중심으로 정리함.`,
+        `동료 및 교사의 피드백을 바탕으로 산출물의 논리적 빈틈을 점검하고 대안적 해결 방안을 비교해 완성도를 높이는 변화를 보임.`,
+        `탐구 결과를 발표·공유하는 과정에서 예상 질문을 미리 정리하고, '${stdCore}'와 연계한 확장 사례를 추가로 제시하여 이해의 폭을 넓힘.`,
+        `${subj} 수업에서 발견한 오류 원인을 유형별로 분류해 해결 절차를 구조화하였으며, 후속 과제에도 동일한 검증 기준을 일관되게 적용함.`,
+        `서로 다른 해석이 가능한 지점에서 객관적 기준표를 직접 구성해 근거의 신뢰도를 점검하고, 탐구 과정의 한계와 개선 방향까지 구체적으로 기록함.`
+      ],
+      [
+        `${actPhrase} 활동을 단계별로 점검하며 교과 개념과 수행 결과의 연결 관계를 확인하고, 부족한 부분을 보완해 산출물을 완성함.`,
+        `수행 과정에서 발생한 오류를 스스로 찾아 수정하였으며, 교사의 피드백을 반영해 핵심 근거와 설명의 명확성을 높이는 성장을 보임.`,
+        `'${stdCore}'의 핵심 요소를 정리하여 과제에 적용하고, 동료와의 의견 교환 과정에서 나온 보완점을 결과물에 충실히 반영함.`,
+        `${subj} 수업 자료와 자신의 수행 결과를 비교 점검하며 절차를 체계화하였고, 과제 마무리 단계에서 누락된 조건을 재확인하여 정확도를 높임.`,
+        `활동 중 확인한 주요 특징을 표와 요약문으로 재구성하여 핵심 내용을 분명하게 전달하고, 다음 학습 단계에 필요한 보완 계획을 정리함.`
+      ],
+      [
+        `초기에는 ${actPhrase}의 핵심 절차를 적용하는 데 다소 시간이 걸렸으나, 단계별 점검표를 활용해 오류 지점을 확인하며 기본 과제를 완성함.`,
+        `교사의 피드백을 바탕으로 미흡했던 부분을 하나씩 수정하고, 교과 개념의 기본 원리를 예시와 연결해 설명할 수 있도록 점진적으로 개선함.`,
+        `수행 과정에서 막히는 부분을 질문하여 해결 방향을 찾았으며, '${stdCore}'의 기초 요소를 빠뜨리지 않고 결과물에 반영하려는 노력을 보임.`,
+        `${subj} 수업에서 제시된 예시 자료와 자신의 작업물을 비교하며 부족한 항목을 보충하였고, 반복 점검을 거쳐 요구된 산출물 형식을 충실히 갖춤.`,
+        `활동 마무리 단계에서 자신이 수정한 내용과 배운 점을 간단히 정리하며, 다음 수행 과제에서도 단계별 확인 습관을 이어가고자 노력함.`
+      ]
+    ];
+
+    const pool = pools[tier] || pools[1];
+    for (let k = 0; k < pool.length && bytes(text) < minB; k++) {
+      const add = pool[(v + k) % pool.length];
+      const candidate = text + ' ' + add;
+      if (bytes(candidate) <= maxB) {
+        text = candidate;
+      } else {
+        const remain = maxB - bytes(text) - 1;
+        if (remain >= 70) {
+          const shortAdd = trimToByteLimit(add, remain);
+          if (bytes(text + ' ' + shortAdd) <= maxB) {
+            text = text + ' ' + shortAdd;
+          }
+        }
+        break;
+      }
+    }
+    return trimToByteLimit(text, maxB);
+  }
+
+  function padRecordToNearLimit(text, chosenItems, tierGroup, r, maxB) {
+    let out = String(text || '').replace(/\s+/g, ' ').trim();
+    if (bytes(out) > maxB) return trimToByteLimit(out, maxB);
+    const targetFloor = maxB - 55; // 1500B 기준 약 1445B 이상 목표
+    if (bytes(out) >= targetFloor) return out;
+
+    const subj = $('subject').value.trim() || '교과';
+    const actList = chosenItems
+      .map(c => String(c.item.act || '').trim().split(/[,.\n]/)[0].replace(/(?:하기|해보기|수행하기)$/, '').trim().slice(0, 24))
+      .filter(Boolean);
+    const actRef = actList[r % Math.max(1, actList.length)] || `${subj} 탐구 과제`;
+
+    const closingPools = [
+      [
+        `학기 중 진행된 ${actRef} 등 일련의 수행평가에서 피드백을 즉시 반영해 논리적 근거와 표현의 정밀도를 단계적으로 높이는 성장을 보임.`,
+        `수업 중 제시된 개념을 서로 다른 단원의 학습 내용과 연계해 재해석하고, 검증 기준을 스스로 수립해 산출물의 신뢰도를 확보함.`,
+        `모둠 협의와 질의응답 과정에서 동료의 관점을 경청해 핵심 쟁점을 정리하고, 대안별 장단점을 근거로 비교하며 합리적 결론을 도출함.`,
+        `탐구 과정에서 드러난 한계와 오차 원인을 기록으로 남겨 후속 활동의 개선 자료로 활용하는 등 자기 주도적 학습 태도를 꾸준히 유지함.`
+      ],
+      [
+        `학기 중 수행한 ${actRef} 과정에서 교과 핵심 개념을 과제 조건에 맞게 적용하고, 중간 점검 피드백을 반영해 산출물의 완성도를 높임.`,
+        `학습 과정에서 발견한 오류나 미흡한 설명을 스스로 점검하여 수정하고, 자료와 결과의 일관성을 확인하며 과제를 성실히 마무리함.`,
+        `모둠 활동에서 맡은 역할을 책임감 있게 수행하고 동료와 의견을 조율하여 공동 결과물의 구성과 전달력을 개선하는 데 기여함.`,
+        `수업 내용을 자신의 언어로 정리하고 수행 과정에서의 배움과 보완점을 기록하며 교과 이해도를 점진적으로 확장해 나감.`
+      ],
+      [
+        `학기 초반에는 ${actRef}의 절차를 적용하는 데 어려움을 보였으나, 단계별 안내와 교사의 피드백을 꾸준히 반영하며 수행 완성도를 높임.`,
+        `과제 수행 중 막히는 부분을 질문하고 예시 자료와 자신의 결과물을 대조해 오류를 수정하면서 기본 개념에 대한 이해를 다져 나감.`,
+        `모둠 활동과 실습 과정에서 제시된 점검 기준을 하나씩 확인하며 맡은 과제를 끝까지 완수하려는 꾸준한 태도와 점진적인 변화를 보임.`,
+        `수행 결과를 되돌아보며 부족했던 부분을 보충 정리하는 습관을 기르고, 학습 과정에서의 작은 성취를 바탕으로 교과에 대한 자신감을 키움.`
+      ]
+    ];
+
+    const pool = closingPools[tierGroup] || closingPools[1];
+    for (let k = 0; k < pool.length && bytes(out) < targetFloor; k++) {
+      const sentence = pool[(r + k) % pool.length];
+      const next = out + ' ' + sentence;
+      if (bytes(next) <= maxB) {
+        out = next;
+      } else {
+        const remain = maxB - bytes(out) - 1;
+        if (remain >= 65) {
+          const trimmed = trimToByteLimit(sentence, remain);
+          if (bytes(out + ' ' + trimmed) <= maxB) {
+            out = out + ' ' + trimmed;
+          }
+        }
+        break;
+      }
+    }
+    return trimToByteLimit(out, maxB);
   }
 
   function pickSubset(list, r, maxCount = 4) {
@@ -3822,15 +3968,17 @@ dialog[open] {
     }
     if (rows.length && !(await showConfirm('기존 학생별 기록을 다시 생성할까요?'))) return true;
     const maxB = limit();
+    const targetPerStudent = perStudentCount();
     const usedSentences = new Set();
     activeCriteria = s.map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
 
     rows = Array.from({ length: Number($('n').value) }, (_, r) => {
-      const chosen = pickSubset(s, r, 4);
+      const chosen = pickSubset(s, r, targetPerStudent);
       const p = pattern(r, q, chosen.length);
       const selectedParts = [];
       const selectedLevels = [];
       const matrix = Array(s.length).fill('');
+      const tierGroup = r < q[0] ? 0 : r < q[0] + q[1] ? 1 : 2;
 
       for (let j = 0; j < chosen.length; j++) {
         const g = p[j];
@@ -3845,15 +3993,27 @@ dialog[open] {
           selectedLevels.push(levelLabel);
           matrix[chosen[j].origIdx] = levelLabel;
         } else {
+          const remain = maxB - bytes(selectedParts.join(' ')) - 1;
+          if (remain >= 90) {
+            const fitted = trimToByteLimit(varied, remain);
+            if (bytes([...selectedParts, fitted].join(' ')) <= maxB) {
+              selectedParts.push(fitted);
+              selectedLevels.push(levelLabel);
+              matrix[chosen[j].origIdx] = levelLabel;
+            }
+          }
           break;
         }
       }
+
+      const combinedRaw = selectedParts.join(' ');
+      const finalText = padRecordToNearLimit(combinedRaw, chosen, tierGroup, r, maxB);
 
       return {
         rank: r + 1,
         p: selectedLevels.join('·'),
         matrix,
-        text: selectedParts.join(' ')
+        text: finalText
       };
     });
     renderRows();
@@ -3877,7 +4037,7 @@ dialog[open] {
 
     if (cols.length > 0) {
       thRank.rowSpan = 2;
-      const thGroup = node('th', `반영 조합 (선택 ${cols.length}개 성취기준 중 최대 4개 반영)`, tr1);
+      const thGroup = node('th', `반영 조합 (선택 ${cols.length}개 성취기준 중 최대 ${perStudentCount()}개 반영)`, tr1);
       thGroup.colSpan = cols.length;
       thGroup.className = 'matrixGroupTh';
 
@@ -4274,7 +4434,7 @@ dialog[open] {
     const names = models.map(m => m.name.replace(/^models\//, ''));
     pick.value = names.includes(old)
       ? old
-      : (names.find(n => /flash-lite/.test(n)) || names.find(n => /flash/.test(n)) || names[0]);
+      : (names.find(n => /3\.5.*flash-lite/i.test(n)) || names.find(n => /flash-lite/i.test(n)) || names.find(n => /flash/i.test(n)) || names[0]);
     $('aiModel').value = pick.value;
     aiStatus('API 키 인증 성공 · 모델 ' + models.length + '개 조회. 선택 모델 연결 테스트를 실행하세요.');
   }
@@ -4430,11 +4590,14 @@ ${JSON.stringify(existingList)}
     }
     const subj = $('subject').value.trim();
     const schoolVal = $('school').value;
+    const { count: perCnt, maxB, minB, targetChars, minChars } = stmtByteBudget();
+    const sentenceGuide = perCnt <= 2 ? '3~4문장' : perCnt === 3 ? '2~3문장' : '1~2문장';
     const prompt = `당신은 대한민국 2026학년도 학교생활기록부 교과 세부능력 및 특기사항(교과세특) 작성 전문가다.
 다음 성취기준과 실제 학습활동을 바탕으로 상1, 상2, 중1, 중2, 하1, 하2 6단계 수준별 교과세특 후보 진술문을 작성하라.
 - 학교급/과목: ${schoolVal} ${subj}
 - 성취기준: ${x.t}
 - 학습활동: ${x.act}
+- 학생당 조합 성취기준 개수: ${perCnt}개 (총 1,500바이트 중 이 성취기준이 차지하는 목표 분량: ${minB}~${maxB}바이트, 한글 공백 포함 약 ${minChars}~${targetChars}자)
 ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형 #${nextVariant})으로 새롭게 작성할 것.` : ''}
 
 [2026 교과세특 필수 작성 원칙]
@@ -4442,7 +4605,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
 2. 하1·하2 수준도 부족함을 단정·비하하지 말고, 초기의 어려움을 단계별 확인과 교사·동료 피드백 반영으로 개선해 나가는 노력과 성장 과정을 기록할 것.
 3. "학업역량이 우수함", "협동심이 뛰어남", "적극적으로 참여함", "탁월함", "완벽하게" 같은 추상적·과장 평가 표현을 절대 사용하지 말고 구체적 행동으로 서술할 것.
 4. 대회·수상, 방과후학교, K-MOOC/MOOC, 소논문·R&E 실적, 창의적 체험활동(자율·동아리·봉사·진로) 중복 기재 등 기재 제한 내용을 절대 포함하지 말 것.
-5. 각 진술문은 명사형 종결(~함., ~보임., ~제시함. 등)을 사용하고, 한글 기준 130자(약 360바이트) 이내의 1~2문장으로 간결하게 작성할 것.
+5. 각 진술문은 명사형 종결(~함., ~보임., ~제시함. 등)을 사용하고, **반드시 한글 기준 ${minChars}~${targetChars}자(나이스 기준 ${minB}~${maxB}바이트, 절대 ${maxB}바이트 초과 금지)** 분량의 ${sentenceGuide}으로 충실하고 구체적으로 작성할 것. (추후 ${perCnt}개 성취기준을 합쳤을 때 약 1,500바이트가 되도록 분량을 정확히 맞출 것)
 6. JSON 배열만 반환하라 (정확히 6개, 순서: 상1, 상2, 중1, 중2, 하1, 하2):
 [{"level":"상1","tag":"핵심관점(6자이내)","text":"진술문"}, ...]`;
 
@@ -4451,7 +4614,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     if (!Array.isArray(arr) || arr.length !== 6) {
       throw Error('AI 진술문 응답이 6개 수준 형식이 아닙니다.');
     }
-    const s = arr.map(item => trimToByteLimit(String(item?.text || '').trim(), 375));
+    const s = arr.map((item, idx) => expandStatementToBudget(String(item?.text || '').trim(), x, idx, minB, maxB));
     const tags = arr.map(item => String(item?.tag || '').trim());
     return { s, tags, variant: nextVariant };
   }
@@ -4530,9 +4693,14 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     }
     if (d.fields.length === fields.length) {
       fields.forEach((k, i) => { $(k).value = d.fields[i]; });
+    } else if (d.fields.length === 8) {
+      const v8Fields = ['school', 'cluster', 'subject', 'n', 'a', 'b', 'c', 'limit'];
+      v8Fields.forEach((k, i) => { $(k).value = d.fields[i]; });
+      $('perStudent').value = '4';
     } else if (d.fields.length === 7) {
       const legacyFields = ['school', 'subject', 'n', 'a', 'b', 'c', 'limit'];
       legacyFields.forEach((k, i) => { $(k).value = d.fields[i]; });
+      $('perStudent').value = '4';
     } else {
       throw Error('작업 파일 필드 수가 일치하지 않습니다.');
     }
@@ -4565,6 +4733,13 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       invalidate(0);
     };
   });
+
+  $('perStudent').onchange = () => {
+    items.forEach(x => { x.s = []; x.tags = []; });
+    counts();
+    invalidate(0);
+    render();
+  };
 
   $('school').onchange = () => {
     reset(true);
@@ -4773,7 +4948,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
 - 관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장의 흐름을 유지할 것.
 - "우수함", "뛰어남", "탁월함", "적극적으로 참여함" 같은 추상적·과장 표현을 추가하지 말 것.
 - 대회·수상·방과후·MOOC·소논문·창체 중복 등 기재 제한 내용을 절대 포함하지 말 것.
-- 각 항목은 반드시 한글 기준 1500바이트(약 480자) 이내를 유지하고 명사형 종결(~함, ~보임)을 사용할 것.
+- 각 항목은 나이스 기준 **1,400~1,500바이트(약 465~498자, 절대 1,500바이트 초과 금지)**에 가깝게 밀도 있는 분량을 유지하고 명사형 종결(~함, ~보임)을 사용할 것.
 입력과 동일한 순서의 JSON 배열만 반환: [{"rank":1,"text":"다듬은 세특"}] 정확히 ${chunk.length}개.\n${JSON.stringify(chunk.map(r => ({ rank: r.rank, text: r.text })))}`;
         const raw = await gemini(prompt);
         const refined = JSON.parse(raw);
@@ -5040,6 +5215,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     $('cluster').value = '정보·통신';
     $('subject').value = '정보';
     $('n').value = '20';
+    $('perStudent').value = '4';
     $('a').value = '20';
     $('b').value = '60';
     $('c').value = '20';
