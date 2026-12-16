@@ -15,6 +15,7 @@
   --ink: #17263d;
   --muted: #52657b;
   --line: #cbd5e1;
+  --accent: #1764a0;
   --accent-hover: #124e7d;
   --accent-soft: #e0effa;
   --heading: #164e83;
@@ -1065,48 +1066,6 @@ dialog[open] {
   width: 100%;
   margin-bottom: 6px;
 }
-.welcomeApiHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.welcomeApiHead label {
-  margin-bottom: 0;
-}
-.adminPanel {
-  margin: 8px 0;
-  padding: 10px 12px;
-  background: var(--panel);
-  border: 1px dashed var(--accent);
-  border-radius: 8px;
-}
-.adminRow {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.adminRow input {
-  flex: 1;
-  margin-bottom: 0;
-}
-.adminRow button {
-  margin: 0;
-  white-space: nowrap;
-}
-.adminStatus {
-  display: block;
-  margin-top: 6px;
-  font-size: 0.84em;
-  font-weight: 600;
-}
-.adminStatus.ok {
-  color: #166534;
-}
-.adminStatus.err {
-  color: var(--danger);
-}
 .aiVerifyStatus {
   display: inline-block;
   margin-left: 6px;
@@ -1167,12 +1126,6 @@ dialog[open] {
     </label>
     <label>Gemini API 키
       <input id="aiKey" type="password" autocomplete="off" placeholder="AIza... 형태의 API 키 입력">
-    </label>
-    <label>API 인증 전달 방식
-      <select id="aiTransport">
-        <option value="header" selected>표준 인증 (x-goog-api-key 헤더)</option>
-        <option value="query">대체 인증 (URL 쿼리 파라미터)</option>
-      </select>
     </label>
     <div class="toolbarRow" style="margin:8px 0;">
       <button type="button" id="aiList" class="secondary sm">모델 목록 조회</button>
@@ -1272,17 +1225,7 @@ dialog[open] {
   </ul>
 
   <div class="welcomeApiBox">
-    <div class="welcomeApiHead">
-      <label for="welcomeApiKey">🔑 Gemini API 키 입력 (선택)</label>
-      <button type="button" id="welcomeAdminToggle" class="secondary sm" style="margin:0;">관리자모드</button>
-    </div>
-    <div id="welcomeAdminPanel" class="adminPanel" hidden>
-      <div class="adminRow">
-        <input id="welcomeAdminPw" type="password" autocomplete="off" placeholder="관리자 비밀번호 입력">
-        <button type="button" id="welcomeAdminApply" class="sm">인증</button>
-      </div>
-      <span id="welcomeAdminStatus" class="adminStatus" role="status"></span>
-    </div>
+    <label for="welcomeApiKey">🔑 Gemini API 키 입력 (선택)</label>
     <input id="welcomeApiKey" type="password" autocomplete="off" placeholder="Gemini API 키를 입력하세요 (미입력 시 추후 설정 또는 오프라인 모드 이용)">
     <small>API 키를 입력하면 과목 선택 시 성취기준 자동 교차검증·보완과 AI 진술문 생성이 바로 활성화됩니다. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">API 키 발급</a></small>
   </div>
@@ -1350,7 +1293,7 @@ dialog[open] {
         </select>
       </div>
       <div class="fieldGroup">
-        <label for="subject">과목</label>
+        <label for="subject">과목 (클릭하여 전체 과목 선택 또는 직접 입력)</label>
         <div class="comboWrap" id="subjectComboWrap">
           <input id="subject" value="정보" autocomplete="off" placeholder="과목 선택 또는 직접 입력">
           <button type="button" class="comboToggle" id="subjectToggle" aria-label="과목 목록 열기" title="전체 과목 목록 열기">▼</button>
@@ -4402,8 +4345,9 @@ dialog[open] {
   const apiBase = 'https://generativelanguage.googleapis.com/v1beta/';
 
   function apiKey() {
-    const key = $('aiKey').value.trim();
+    const key = $('aiKey').value.replace(/[\s'"]+/g, '');
     if (!key) throw Error('API 키를 입력하세요.');
+    if ($('aiKey').value !== key) $('aiKey').value = key;
     return key;
   }
 
@@ -4411,11 +4355,9 @@ dialog[open] {
     const key = apiKey();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 120000);
-    const alternate = $('aiTransport').value === 'query';
     const url = new URL(apiBase + path);
-    if (alternate) url.searchParams.set('key', key);
-    const headers = alternate ? {} : { 'x-goog-api-key': key };
-    if (body) headers['Content-Type'] = 'application/json';
+    url.searchParams.set('key', key);
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
     try {
       let r;
       try {
@@ -4434,10 +4376,9 @@ dialog[open] {
         throw Error(
           'Google API 연결 실패 (' +
           (body ? '생성 POST' : '모델 조회 GET') + ', ' +
-          (alternate ? '대체 인증' : '표준 인증') + ', ' +
           location.protocol + '). ' +
           (navigator.onLine === false ? '인터넷 연결이 끊겨 있습니다. ' : '') +
-          'Google 서버 접속 확인 링크를 열어 보세요. 모델 조회 실패 시 모델 ID를 직접 입력하여 생성 테스트를 실행하세요. ' +
+          '모델 조회 실패 시 모델 ID를 직접 입력하여 연결 테스트를 실행하세요. ' +
           '브라우저 오류: ' + e.name
         );
       }
@@ -5281,47 +5222,6 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     updateModeBadge();
     showStage(0, true);
   }
-
-  /* Welcome Banner Admin Mode (Auto-fill API key on password match) */
-  const ADMIN_PW = 'tnsrhd1!';
-  const ADMIN_API_KEY = 'AQ.Ab8RN6JFYqC0Sh6TovfjRvgh74pO0gCvw9mueH3Zzr1AhRg9iw';
-
-  $('welcomeAdminToggle').onclick = () => {
-    const panel = $('welcomeAdminPanel');
-    panel.hidden = !panel.hidden;
-    $('welcomeAdminStatus').textContent = '';
-    $('welcomeAdminStatus').className = 'adminStatus';
-    if (!panel.hidden) {
-      $('welcomeAdminPw').value = '';
-      $('welcomeAdminPw').focus();
-    }
-  };
-
-  function applyAdminAuth() {
-    const entered = $('welcomeAdminPw').value;
-    const status = $('welcomeAdminStatus');
-    if (entered === ADMIN_PW) {
-      $('welcomeApiKey').value = ADMIN_API_KEY;
-      $('aiKey').value = ADMIN_API_KEY;
-      $('aiMode').value = 'ai';
-      $('welcomeAdminPw').value = '';
-      status.textContent = '✓ 관리자모드 인증 완료 — 기본 API 키가 자동 입력되었습니다.';
-      status.className = 'adminStatus ok';
-      updateModeBadge();
-    } else {
-      status.textContent = '비밀번호가 올바르지 않습니다.';
-      status.className = 'adminStatus err';
-      $('welcomeAdminPw').focus();
-    }
-  }
-
-  $('welcomeAdminApply').onclick = applyAdminAuth;
-  $('welcomeAdminPw').addEventListener('keydown', e => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      applyAdminAuth();
-    }
-  });
 
   $('welcomeConfirm').onclick = () => {
     const initialKey = ($('welcomeApiKey')?.value || '').trim();
