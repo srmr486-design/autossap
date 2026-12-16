@@ -1066,6 +1066,48 @@ dialog[open] {
   width: 100%;
   margin-bottom: 6px;
 }
+.welcomeApiHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.welcomeApiHead label {
+  margin-bottom: 0;
+}
+.adminPanel {
+  margin: 8px 0;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+}
+.adminRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.adminRow input {
+  flex: 1;
+  margin-bottom: 0;
+}
+.adminRow button {
+  margin: 0;
+  white-space: nowrap;
+}
+.adminStatus {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.84em;
+  font-weight: 600;
+}
+.adminStatus.ok {
+  color: #166534;
+}
+.adminStatus.err {
+  color: var(--danger);
+}
 .aiVerifyStatus {
   display: inline-block;
   margin-left: 6px;
@@ -1231,7 +1273,17 @@ dialog[open] {
   </ul>
 
   <div class="welcomeApiBox">
-    <label for="welcomeApiKey">🔑 Gemini API 키 입력 (선택)</label>
+    <div class="welcomeApiHead">
+      <label for="welcomeApiKey">🔑 Gemini API 키 입력 (선택)</label>
+      <button type="button" id="welcomeAdminToggle" class="secondary sm" style="margin:0;">관리자모드</button>
+    </div>
+    <div id="welcomeAdminPanel" class="adminPanel" hidden>
+      <div class="adminRow">
+        <input id="welcomeAdminPw" type="password" autocomplete="off" placeholder="관리자 비밀번호 입력">
+        <button type="button" id="welcomeAdminApply" class="sm">인증</button>
+      </div>
+      <span id="welcomeAdminStatus" class="adminStatus" role="status"></span>
+    </div>
     <input id="welcomeApiKey" type="password" autocomplete="off" placeholder="Gemini API 키를 입력하세요 (미입력 시 추후 설정 또는 오프라인 모드 이용)">
     <small>API 키를 입력하면 과목 선택 시 성취기준 자동 교차검증·보완과 AI 진술문 생성이 바로 활성화됩니다. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">API 키 발급</a></small>
   </div>
@@ -5230,6 +5282,47 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     updateModeBadge();
     showStage(0, true);
   }
+
+  /* Welcome Banner Admin Mode (Auto-fill API key on password match) */
+  const ADMIN_PW = 'tnsrhd1!';
+  const ADMIN_API_KEY = 'AQ.Ab8RN6JFYqC0Sh6TovfjRvgh74pO0gCvw9mueH3Zzr1AhRg9iw';
+
+  $('welcomeAdminToggle').onclick = () => {
+    const panel = $('welcomeAdminPanel');
+    panel.hidden = !panel.hidden;
+    $('welcomeAdminStatus').textContent = '';
+    $('welcomeAdminStatus').className = 'adminStatus';
+    if (!panel.hidden) {
+      $('welcomeAdminPw').value = '';
+      $('welcomeAdminPw').focus();
+    }
+  };
+
+  function applyAdminAuth() {
+    const entered = $('welcomeAdminPw').value;
+    const status = $('welcomeAdminStatus');
+    if (entered === ADMIN_PW) {
+      $('welcomeApiKey').value = ADMIN_API_KEY;
+      $('aiKey').value = ADMIN_API_KEY;
+      $('aiMode').value = 'ai';
+      $('welcomeAdminPw').value = '';
+      status.textContent = '✓ 관리자모드 인증 완료 — 기본 API 키가 자동 입력되었습니다.';
+      status.className = 'adminStatus ok';
+      updateModeBadge();
+    } else {
+      status.textContent = '비밀번호가 올바르지 않습니다.';
+      status.className = 'adminStatus err';
+      $('welcomeAdminPw').focus();
+    }
+  }
+
+  $('welcomeAdminApply').onclick = applyAdminAuth;
+  $('welcomeAdminPw').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyAdminAuth();
+    }
+  });
 
   $('welcomeConfirm').onclick = () => {
     const initialKey = ($('welcomeApiKey')?.value || '').trim();
