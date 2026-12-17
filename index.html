@@ -5262,26 +5262,137 @@ ${JSON.stringify(existingList)}
     });
   }
 
-  async function regenerateAI(x) {
+  async function aiDraft(x, different = false) {
+    const { count, minB, maxB, minChars, targetChars } = stmtByteBudget();
+    if ($('aiMode').value === 'offline') {
+      if (different) x.variant = (Number(x.variant) || 0) + 1;
+      const s = candidates(x);
+      return { s, tags: x.tags || [] };
+    }
+
+    const subj = $('subject').value.trim();
+    const schoolVal = $('school').value;
+    const clusterVal = schoolVal === '특성화고·마이스터고' ? ` (${$('cluster').value} 계열)` : '';
+    const prevTags = Array.isArray(x.tags) && x.tags.length ? x.tags.join(', ') : '';
+    const diffNote = different
+      ? `\n[재생성 요청] 직전에 사용한 평가 관점(${prevTags || '기존 관점'})과 표현을 피하고, 완전히 새로운 역량·관점 조합으로 작성하라.`
+      : '';
+
+    const prompt = `당신은 2026학년도 학교생활기록부 기재요령에 정통한 ${schoolVal}${clusterVal} 「${subj}」 교과 담당 교사다.
+아래 성취기준과 실제 학습활동을 바탕으로 6개 수준(상1, 상2, 중1, 중2, 하1, 하2)의 교과세특 후보 진술문을 작성하라.
+- 성취기준: ${x.t}
+- 학습활동: ${x.act.trim()}
+- 학생당 성취기준 반영 개수: ${count}개 (개당 목표 분량: 한글 약 ${minChars}~${targetChars}자, 나이스 기준 ${minB}~${maxB}바이트 이내 엄수)${diffNote}
+
+[2026 교과세특 4대 핵심 작성 원칙]
+1. 단순 활동 나열이나 추상적 평가("우수함", "뛰어남", "탁월함", "적극적으로 참여함", "협동심이 뛰어남")를 절대 사용하지 말 것.
+2. 모든 진술문에 ① 관찰 근거(수업·수행평가 맥락) → ② 학생의 구체적 행동 → ③ 성취 특성(교과 개념·기능 적용) → ④ 변화와 성장(피드백 반영·오류 수정·과정 중심)이 자연스럽게 드러나도록 작성할 것.
+3. 특히 하1·하2 수준도 부족함을 단정하거나 부정적으로 평가하지 말고, 초기의 어려움을 단계별 확인·질문·교사 피드백 반영을 통해 극복하고 기본 과제를 완성해 나가는 성장 과정으로 서술할 것.
+4. 기재 제한 항목(교내외 대회·수상, 방과후학교, K-MOOC/MOOC, 소논문·R&E 실적, 창체 영역 중복 기재)은 절대 포함하지 말 것.
+5. 명사형 종결(~함., ~보임., ~제시함. 등)을 사용하고, 맨 첫 문장은 "더불어·아울러·또한·이와 함께" 등 접속어로 시작하지 말 것.
+6. 6개 수준은 서로 다른 세부 평가 관점(예: 개념 분석, 문제 해결, 자료 검증, 협업·소통, 과정 성찰 등)이 드러나도록 다양하게 구성할 것.
+
+반드시 아래 JSON 형식만 반환하라:
+{"tags":["상1관점","상2관점","중1관점","중2관점","하1관점","하2관점"],"statements":["상1진술문","상2진술문","중1진술문","중2진술문","하1진술문","하2진술문"]}`;
+
+    const raw = await gemini(prompt, true);
+    const parsed = JSON.parse(raw);
+    const arr = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.statements)
+        ? parsed.statements
+        : null;
+    if (!arr || arr.length !== 6 || arr.some(v => typeof v !== 'string' || !v.trim())) {
+      throw Error('AI 진술문 응답이 6개 수준 형식이 아닙니다.');
+    }
+    const tags = Array.isArray(parsed?.tags) && parsed.tags.length === 6
+      ? parsed.tags.map(t => String(t || '').trim())
+      : levels.map((_, i) => ['심화 분석', '비판적 적용', '개념 적용', '과정 점검', '단계적 성장', '기초 완성'][i]);
+
+    const fitted = arr.map((st, idx) => {
+      const cleaned = sanitizeFirstSentence(st.replace(/\s+/g, ' ').trim());
+      return expandStatementToBudget(cleaned, x, idx, minB, maxB);
+    });
+    return { s: fitted, tags };
+  }
+
+  async function generateAI() {
+    const sel = items.filter(x => x.on);
+    if (!sel.length) {
+      await showAlert('성취기준을 하나 이상 선택하세요.');
+      showStage(1, true);
+      return;
+    }
+    if (sel.some(x => !x.act.trim())) {
+      const ok = await showConfirm('학습활동이 비어 있는 성취기준이 있습니다.\n기본 추천 학습활동으로 자동 채운 뒤 수준별 진술문을 생성할까요?');
+      if (!ok) return;
+      sel.forEach(x => {
+        if (!x.act.trim()) x.act = recommendations(x)[0].text;
+      });
+      render();
+    }
     if ($('aiMode').value === 'ai' && !$('aiKey').value.trim()) {
-      await showAlert('Gemini AI 모드에서는 API 키가 필요합니다. 설정 창에서 키를 입력하거나 생성 방식을 "오프라인 규칙"으로 변경하세요.');
+      await showAlert('Gemini AI 모드에서는 API 키가 필요합니다.\n설정 창(⚙)에서 API 키를 입력하거나 생성 방식을 "오프라인 규칙 생성"으로 변경하세요.');
+      openModal($('uiDialog'));
+      return;
+    }
+
+    let pending = sel.filter(x => !x.s || x.s.length !== 6 || x.s.some(v => !String(v || '').trim()));
+    if (!pending.length) {
+      showStage(3, true);
+      return;
+    }
+
+    await aiLock(async () => {
+      try {
+        const alreadyDone = sel.length - pending.length;
+        for (let i = 0; i < pending.length; i++) {
+          const x = pending[i];
+          aiStatus(`수준별 진술문 생성 중 (${alreadyDone + i + 1}/${sel.length})`);
+          Object.assign(x, await aiDraft(x, false));
+          invalidate(3);
+        }
+        render();
+        showStage(3, true);
+        aiStatus('수준별 진술문 생성 완료');
+        setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
+      } catch (e) {
+        render();
+        const doneCount = sel.filter(x => x.s && x.s.length === 6 && x.s.every(v => String(v || '').trim())).length;
+        const remainCount = sel.length - doneCount;
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
+          throw e;
+        }
+        aiStatus(`진술문 생성 일시 중단 (${doneCount}/${sel.length}개 완료) · 다시 버튼을 눌러주세요.`);
+        const guide = doneCount > 0
+          ? `일시적인 응답 지연으로 진술문 생성이 잠시 중단되었습니다.\n(현재 ${doneCount}/${sel.length}개 완료 · 남은 ${remainCount}개)\n\n다시 [수준별 진술문 생성 →] 버튼을 눌러주세요.\n완료된 항목 이후부터 이어서 생성됩니다.`
+          : `일시적인 응답 지연으로 진술문 생성이 잠시 중단되었습니다.\n\n다시 [수준별 진술문 생성 →] 버튼을 눌러주세요.`;
+        await showAlert(guide);
+      }
+    });
+  }
+
+  async function regenerateAI(x) {
+    if (!x.act.trim()) {
+      await showAlert('학습활동을 먼저 입력하세요.');
+      return;
+    }
+    if ($('aiMode').value === 'ai' && !$('aiKey').value.trim()) {
+      await showAlert('Gemini AI 모드에서는 API 키가 필요합니다.\n설정 창(⚙)에서 API 키를 입력하거나 생성 방식을 "오프라인 규칙 생성"으로 변경하세요.');
       openModal($('uiDialog'));
       return;
     }
     await aiLock(async () => {
       try {
-        aiStatus('다른 평가 관점 생성 중…');
+        aiStatus('다른 역량 조합으로 진술문 재생성 중…');
         Object.assign(x, await aiDraft(x, true));
-        x._regenPending = false;
         invalidate(3);
         render();
-        aiStatus('재생성 완료');
+        aiStatus('진술문 재생성 완료');
         setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3000);
       } catch (e) {
-        if (/HTTP 401|API key not valid/i.test(e.message || '')) {
-          throw e;
-        }
-        aiStatus('생성 일시 중단 · 다시 생성 버튼을 눌러주세요.');
+        if (/HTTP 401|API key not valid/i.test(e.message || '')) throw e;
+        aiStatus('재생성 일시 중단 · 다시 버튼을 눌러주세요.');
         await showAlert('일시적인 응답 지연으로 재생성이 잠시 중단되었습니다.\n\n다시 [다른 역량 조합 생성] 버튼을 눌러주세요.');
       }
     });
@@ -5290,39 +5401,41 @@ ${JSON.stringify(existingList)}
   async function regenerateAllAI() {
     const sel = items.filter(x => x.on);
     if (!sel.length) {
-      return showAlert('선택된 성취기준이 없습니다.');
+      await showAlert('선택된 성취기준이 없습니다.');
+      return;
     }
     if ($('aiMode').value === 'ai' && !$('aiKey').value.trim()) {
-      await showAlert('Gemini AI 모드에서는 API 키가 필요합니다. 설정 창에서 키를 입력하거나 생성 방식을 "오프라인 규칙"으로 변경하세요.');
+      await showAlert('Gemini AI 모드에서는 API 키가 필요합니다.\n설정 창(⚙)에서 API 키를 입력하거나 생성 방식을 "오프라인 규칙 생성"으로 변경하세요.');
       openModal($('uiDialog'));
       return;
     }
-    let pending = sel.filter(x => x._regenPending);
+
+    let pending = sel.filter(x => !x._regenDone);
     if (!pending.length) {
       if (!(await showConfirm(`선택된 ${sel.length}개 성취기준의 진술문을 모두 다른 역량 조합으로 다시 생성할까요?`))) return;
-      sel.forEach(x => { x._regenPending = true; });
+      sel.forEach(x => { x._regenDone = false; });
       pending = sel;
     }
+
     await aiLock(async () => {
       try {
+        const alreadyDone = sel.length - pending.length;
         for (let i = 0; i < pending.length; i++) {
-          const doneNow = sel.length - pending.length + i;
-          aiStatus(`전체 다른 역량 조합 생성 중 ${doneNow + 1}/${sel.length}`);
           const x = pending[i];
+          aiStatus(`전체 다른 역량 조합 생성 중 (${alreadyDone + i + 1}/${sel.length})`);
           Object.assign(x, await aiDraft(x, true));
-          x._regenPending = false;
+          x._regenDone = true;
           invalidate(3);
         }
+        sel.forEach(x => { delete x._regenDone; });
         render();
-        aiStatus('전체 다른 역량 조합 생성 완료');
+        aiStatus('전체 진술문 재생성 완료');
         setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
       } catch (e) {
         render();
-        const doneCount = sel.filter(x => !x._regenPending).length;
+        const doneCount = sel.filter(x => x._regenDone).length;
         const remainCount = sel.length - doneCount;
-        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
-          throw e;
-        }
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) throw e;
         aiStatus(`전체 재생성 일시 중단 (${doneCount}/${sel.length}개 완료) · 다시 버튼을 눌러주세요.`);
         const guide = doneCount > 0
           ? `일시적인 응답 지연으로 전체 재생성이 잠시 중단되었습니다.\n(현재 ${doneCount}/${sel.length}개 완료 · 남은 ${remainCount}개)\n\n다시 [전체 다른 역량 조합 생성] 버튼을 눌러주세요.\n완료된 항목 이후부터 이어서 생성됩니다.`
@@ -5332,127 +5445,101 @@ ${JSON.stringify(existingList)}
     });
   }
 
-  /* Project Save / Restore */
-  const uiKeys = ['uiTheme', 'uiFont', 'uiWidth', 'uiDensity', 'uiCols', 'uiHeight'];
-
-  function snapshot() {
-    return {
-      format: 'setuk-project',
-      version: 15,
-      savedAt: new Date().toISOString(),
-      stage,
-      fields: fields.map(k => $(k).value),
-      items,
-      activeCriteria,
-      rows,
-      filter: $('filter').value,
-      customDraft: $('custom').value,
-      ui: Object.fromEntries(uiKeys.map(k => [k, $(k).value]))
-    };
+  function offlineSpellFix(text) {
+    let s = String(text || '');
+    s = s.replace(/\s+/g, ' ').trim();
+    s = sanitizeFirstSentence(s);
+    const rules = [
+      [/\s+([.,])/g, '$1'],
+      [/\.{2,}/g, '.'],
+      [/([가-힣])\.([가-힣])/g, '$1. $2'],
+      [/할수\s*있/g, '할 수 있'],
+      [/할수\s*없/g, '할 수 없'],
+      [/될수\s*있/g, '될 수 있'],
+      [/안되/g, '안 되'],
+      [/으로서\s+역할/g, '으로서의 역할'],
+      [/바탕으론/g, '바탕으로'],
+      [/통해\s+통해/g, '통해'],
+      [/위해\s+위해/g, '위해'],
+      [/함\s+$/g, '함.'],
+      [/임\s+$/g, '임.'],
+      [/음\s+$/g, '음.']
+    ];
+    for (const [re, rep] of rules) s = s.replace(re, rep);
+    if (s && !/[.!?]$/.test(s)) s += '.';
+    return s;
   }
 
-  function restoreProject(d) {
-    if (!d || d.format !== 'setuk-project' || d.version !== 15 || !Array.isArray(d.fields) || !Array.isArray(d.items) || !Array.isArray(d.rows) || !Number.isInteger(d.stage) || d.stage < 0 || d.stage > 4) {
-      throw Error('지원하지 않는 작업 파일입니다.');
-    }
-    if (d.fields.some(v => typeof v !== 'string') || !['중학교', '고등학교', '특성화고·마이스터고'].includes(d.fields[0]) || d.items.some(x => !x || typeof x.t !== 'string' || typeof x.act !== 'string' || typeof x.on !== 'boolean' || !Array.isArray(x.s) || x.s.some(v => typeof v !== 'string')) || d.rows.some(x => !x || typeof x.text !== 'string' || typeof x.p !== 'string' || !Number.isInteger(x.rank))) {
-      throw Error('작업 데이터 형식이 올바르지 않습니다.');
-    }
-    if (d.fields.length === fields.length) {
-      fields.forEach((k, i) => { $(k).value = d.fields[i]; });
-    } else if (d.fields.length === 8) {
-      const v8Fields = ['school', 'cluster', 'subject', 'n', 'a', 'b', 'c', 'limit'];
-      v8Fields.forEach((k, i) => { $(k).value = d.fields[i]; });
-      $('perStudent').value = '4';
-    } else if (d.fields.length === 7) {
-      const legacyFields = ['school', 'subject', 'n', 'a', 'b', 'c', 'limit'];
-      legacyFields.forEach((k, i) => { $(k).value = d.fields[i]; });
-      $('perStudent').value = '4';
-    } else {
-      throw Error('작업 파일 필드 수가 일치하지 않습니다.');
-    }
-    items = d.items;
-    activeCriteria = Array.isArray(d.activeCriteria)
-      ? d.activeCriteria
-      : items.filter(x => x.on).map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
-    rows = d.rows;
-    subjectOptions(false);
-    $('filter').value = typeof d.filter === 'string' ? d.filter : '';
-    $('custom').value = typeof d.customDraft === 'string' ? d.customDraft : '';
-    ratioTouched = [];
-    counts();
-    render();
-    renderRows();
-    for (const k of uiKeys) {
-      if (typeof d.ui?.[k] === 'string') {
-        const e = $(k), old = e.value;
-        e.value = d.ui[k];
-        if (!e.value) e.value = old;
-        e.dispatchEvent(new Event('input'));
+  /* Stepper & Navigation Events */
+  stepBtns.forEach((btn, idx) => {
+    btn.onclick = async () => {
+      if (idx === stage) return;
+      if (idx === 0) { showStage(0, true); return; }
+      if (idx === 1) { showStage(1, true); return; }
+      if (!items.some(x => x.on)) {
+        await showAlert('성취기준을 하나 이상 선택하세요.');
+        showStage(1, true);
+        return;
       }
-    }
-    showStage(d.stage, true);
-  }
-
-  /* Event Bindings */
-  let ratioTouched = [];
-  const ratioKeys = ['a', 'b', 'c'];
-
-  function autoFillRemainingRatio(changedKey) {
-    const valStr = $(changedKey).value.trim();
-    if (valStr !== '') {
-      ratioTouched = ratioTouched.filter(k => k !== changedKey);
-      ratioTouched.push(changedKey);
-      if (ratioTouched.length > 2) ratioTouched.shift();
-    } else {
-      ratioTouched = ratioTouched.filter(k => k !== changedKey);
-      return;
-    }
-
-    const emptyKeys = ratioKeys.filter(k => $(k).value.trim() === '');
-    let targetKey = null;
-    let sourceKeys = null;
-
-    if (emptyKeys.length === 1) {
-      targetKey = emptyKeys[0];
-      sourceKeys = ratioKeys.filter(k => k !== targetKey);
-    } else if (ratioTouched.length === 2) {
-      targetKey = ratioKeys.find(k => !ratioTouched.includes(k));
-      sourceKeys = ratioTouched;
-    }
-
-    if (targetKey && sourceKeys) {
-      const v1 = Number($(sourceKeys[0]).value);
-      const v2 = Number($(sourceKeys[1]).value);
-      if (
-        $(sourceKeys[0]).value.trim() !== '' &&
-        $(sourceKeys[1]).value.trim() !== '' &&
-        Number.isFinite(v1) && Number.isFinite(v2) &&
-        v1 >= 0 && v2 >= 0 && v1 + v2 <= 100
-      ) {
-        const rem = Math.round((100 - v1 - v2) * 100) / 100;
-        $(targetKey).value = String(rem);
+      if (idx === 2) {
+        showStage(2, true);
+        generateRecommendedActivities(null, true);
+        return;
       }
-    }
-  }
-
-  $('n').oninput = () => {
-    counts();
-    invalidate(0);
-  };
-
-  ratioKeys.forEach(k => {
-    $(k).oninput = () => {
-      autoFillRemainingRatio(k);
-      counts();
-      invalidate(0);
+      if (idx === 3) {
+        await generateAI();
+        return;
+      }
+      if (idx === 4) {
+        if (!rows.length) {
+          const ok = await combineStatements(true);
+          if (!ok) return;
+        }
+        showStage(4, true);
+      }
     };
   });
 
-  $('perStudent').onchange = () => {
-    items.forEach(x => { x.s = []; x.tags = []; });
+  document.querySelectorAll('[data-prev]').forEach(btn => {
+    btn.onclick = () => showStage(Number(btn.dataset.prev), true);
+  });
+
+  /* STEP 01 Events */
+  const ratioIds = ['a', 'b', 'c'];
+  let ratioHistory = ['a', 'b'];
+
+  function autoFillRemainingRatio(changedId) {
+    ratioHistory = [changedId, ...ratioHistory.filter(id => id !== changedId)].slice(0, 2);
+    if (ratioHistory.length < 2) return;
+    const otherId = ratioIds.find(id => !ratioHistory.includes(id));
+    if (!otherId) return;
+    const v1 = Number($(ratioHistory[0]).value);
+    const v2 = Number($(ratioHistory[1]).value);
+    if (Number.isFinite(v1) && Number.isFinite(v2) && $(ratioHistory[0]).value !== '' && $(ratioHistory[1]).value !== '') {
+      const rem = 100 - v1 - v2;
+      if (rem >= 0 && rem <= 100) {
+        $(otherId).value = rem;
+      }
+    }
+  }
+
+  ratioIds.forEach(id => {
+    $(id).oninput = () => {
+      autoFillRemainingRatio(id);
+      counts();
+      invalidate(3);
+    };
+  });
+
+  $('n').oninput = () => {
     counts();
-    invalidate(0);
+    invalidate(3);
+  };
+
+  $('perStudent').onchange = () => {
+    items.forEach(x => { x.s = []; delete x._regenDone; });
+    counts();
+    invalidate(3);
     render();
   };
 
@@ -5468,35 +5555,23 @@ ${JSON.stringify(existingList)}
     verifyStandardsWithAI(true);
   };
 
+  $('subject').onfocus = () => {
+    renderSubjectMenu('');
+    $('subjectMenu').hidden = false;
+  };
+
+  $('subject').oninput = () => {
+    renderSubjectMenu($('subject').value);
+    $('subjectMenu').hidden = false;
+  };
+
   $('subject').onchange = () => {
     reset(false);
-    showStage(0);
     verifyStandardsWithAI(true);
   };
 
-  $('aiVerifyBtn').onclick = () => {
-    verifiedKeys.delete(libraryKey());
-    verifyStandardsWithAI(false);
-  };
-
-  /* Subject Custom Combobox Dropdown Events (Opens all subjects even when '정보' is pre-filled) */
-  $('subject').addEventListener('focus', () => {
-    renderSubjectMenu('');
-    $('subjectMenu').hidden = false;
-  });
-
-  $('subject').addEventListener('click', () => {
-    renderSubjectMenu('');
-    $('subjectMenu').hidden = false;
-  });
-
-  $('subject').addEventListener('input', () => {
-    renderSubjectMenu($('subject').value);
-    $('subjectMenu').hidden = false;
-  });
-
-  $('subjectToggle').addEventListener('mousedown', e => {
-    e.preventDefault();
+  $('subjectToggle').onclick = e => {
+    e.stopPropagation();
     const menu = $('subjectMenu');
     if (menu.hidden) {
       renderSubjectMenu('');
@@ -5505,135 +5580,139 @@ ${JSON.stringify(existingList)}
     } else {
       menu.hidden = true;
     }
-  });
+  };
 
   document.addEventListener('click', e => {
-    const wrap = $('subjectComboWrap');
-    if (wrap && !wrap.contains(e.target)) {
-      $('subjectMenu').hidden = true;
+    if (!$('subjectComboWrap')?.contains(e.target)) {
+      if ($('subjectMenu')) $('subjectMenu').hidden = true;
     }
   });
 
   $('step1').onclick = async () => {
-    if (!counts() || !$('subject').value.trim()) {
-      return showAlert('기초 설정(학교급, 과목, 학생 수 및 비율 합계 100%)을 확인하세요.');
+    if (!counts()) {
+      await showAlert('학생 수(1~1000명)와 상·중·하 비율 합계(100%)를 확인하세요.');
+      return;
     }
-    if (!items.length) reset();
+    if (!$('subject').value.trim()) {
+      await showAlert('과목명을 입력하거나 선택하세요.');
+      return;
+    }
     showStage(1, true);
     verifyStandardsWithAI(true);
   };
 
+  /* STEP 02 Events */
+  $('filter').oninput = () => render();
+
+  $('aiVerifyBtn').onclick = () => verifyStandardsWithAI(false);
+
+  $('add').onclick = async () => {
+    const rawLines = $('custom').value.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!rawLines.length) {
+      await showAlert('추가할 성취기준을 한 줄 이상 입력하세요.');
+      return;
+    }
+    const existing = new Set(items.map(x => x.t));
+    let added = 0;
+    rawLines.forEach(line => {
+      if (!existing.has(line)) {
+        items.push({ t: line, area: '직접 등록', custom: true, on: true, act: '', s: [] });
+        existing.add(line);
+        added++;
+      }
+    });
+    $('custom').value = '';
+    if (added > 0) {
+      saveCriteria();
+      invalidate(1);
+      render();
+    }
+  };
+
+  $('clear').onclick = () => removeCustom(null);
+
+  $('template').onclick = () => {
+    const sampleRows = [
+      ['성취기준 코드', '성취기준 내용'],
+      ['12정01-01', '유무선 네트워크의 특성을 이해하고, 시스템 간 공유·협력·소통을 위한 네트워크를 구성한다.'],
+      ['12정02-01', '디지털 데이터 압축의 개념과 필요성을 이해하고 효율성을 분석·평가한다.'],
+      ['12정03-01', '복잡한 문제를 해결 가능한 작은 문제로 분해하고 모델링한다.'],
+      ['12정04-02', '기계학습의 개념을 이해하고 지도학습과 비지도학습을 비교·분석한다.'],
+      ['12정05-02', '보호할 정보와 공유할 정보를 구분하고 올바른 정보 보호를 실천한다.']
+    ];
+    const blob = buildXlsxBlob(sampleRows, '성취기준양식');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '성취기준_업로드_양식.xlsx';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  $('import').onclick = () => $('txtfile').click();
+
+  $('txtfile').onchange = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const sheetData = await parseXlsxRows(buf);
+      const loaded = readStandardsFromRows(sheetData);
+      items = loaded.map(t => ({ t, area: '엑셀 등록', custom: true, on: false, act: '', s: [] }));
+      saveCriteria();
+      invalidate(1);
+      render();
+      $('importStatus').textContent = `엑셀 성취기준 ${loaded.length}개 등록 완료`;
+    } catch (err) {
+      $('importStatus').textContent = '업로드 실패: ' + err.message;
+      await showAlert('엑셀 업로드 오류:\n' + err.message);
+    }
+  };
+
   $('step2').onclick = async () => {
     if (!items.some(x => x.on)) {
-      return showAlert('성취기준을 하나 이상 선택하세요.');
+      await showAlert('성취기준을 하나 이상 선택하세요.');
+      return;
     }
     showStage(2, true);
     generateRecommendedActivities(null, true);
   };
 
+  /* STEP 03 Events */
   $('genRecsAI').onclick = () => generateRecommendedActivities(null, false);
+
+  $('fillActivities').onclick = () => {
+    items.filter(x => x.on).forEach(x => {
+      if (!x.act.trim()) {
+        const recs = recommendations(x);
+        x.act = recs[3]?.text || recs[0]?.text || '';
+      }
+    });
+    render();
+  };
+
   $('make').onclick = () => generateAI();
+
+  /* STEP 04 Events */
   $('regenAll').onclick = () => regenerateAllAI();
 
   $('combine').onclick = async () => {
-    if (await combineStatements(true)) showStage(4, true);
+    const ok = await combineStatements(true);
+    if (ok) showStage(4, true);
   };
 
-  document.querySelectorAll('[data-prev]').forEach(btn => {
-    btn.onclick = () => showStage(Number(btn.dataset.prev), true);
-  });
-
-  stepBtns.forEach((btn, idx) => {
-    btn.onclick = async () => {
-      if (idx === stage) return;
-      if (idx === 0) { showStage(0, true); return; }
-      if (idx === 2) {
-        showStage(2, true);
-        generateRecommendedActivities(null, true);
-        return;
-      }
-      if (idx === 1) { showStage(1, true); return; }
-      if (!items.some(x => x.on)) {
-        await showAlert('성취기준을 하나 이상 선택하세요.');
-        showStage(1, true);
-        return;
-      }
-      if (idx === 2) { showStage(2, true); return; }
-      if (idx === 3) {
-        await generateAI();
-        return;
-      }
-      if (idx === 4) {
-        const sel = items.filter(x => x.on);
-        if (sel.some(x => !x.s || x.s.length !== 6)) {
-          await showAlert('먼저 수준별 진술문을 생성하세요.');
-          showStage(2, true);
-          return;
-        }
-        if (rows.length) { showStage(4, true); return; }
-        if (await combineStatements()) showStage(4, true);
-      }
-    };
-  });
-
-  $('filter').oninput = render;
-
-  $('add').onclick = async () => {
-    const lines = $('custom').value.split('\n').map(s => s.trim()).filter(Boolean);
-    if (!lines.length) return showAlert('추가할 성취기준 내용을 입력하세요.');
-    for (const t of lines) {
-      if (!items.some(x => x.t === t)) {
-        items.push({ t, custom: true, on: true, act: '', s: [] });
-      }
-    }
-    $('custom').value = '';
-    saveCriteria();
-    invalidate(1);
-    render();
-  };
-
-  $('clear').onclick = async () => {
-    if (!items.some(isCustom)) return showAlert('삭제할 추가 성취기준이 없습니다.');
-    await removeCustom(null);
-  };
-
-  $('fillActivities').onclick = async () => {
-    const selected = items.filter(x => x.on);
-    if (!selected.length) return showAlert('성취기준을 먼저 선택하세요.');
-    if (selected.some(x => x.act.trim()) && !(await showConfirm('기존 학습활동을 모두 첫 번째 추천 활동으로 바꿀까요?'))) return;
-    selected.forEach(x => {
-      x.act = recommendations(x)[0].text;
-      x.s = [];
-      x.tags = [];
-    });
-    invalidate(2);
-    render();
-  };
-
-  sections[2].addEventListener('input', e => {
-    if (e.target.tagName === 'TEXTAREA') {
-      items.filter(x => x.on).forEach(x => { x.s = []; x.tags = []; });
-      invalidate(2);
-    }
-  });
-
-  sections[3].addEventListener('input', e => {
-    if (e.target.tagName === 'TEXTAREA') invalidate(3);
-  });
-
+  /* STEP 05 Events */
   $('reDiversify').onclick = async () => {
-    if (!rows.length) return showAlert('먼저 학생별 세특을 생성하세요.');
-    const usedSentences = new Set();
-    let variedCount = 0;
+    if (!rows.length) {
+      await showAlert('먼저 학생별 세특을 조합하세요.');
+      return;
+    }
     const maxB = limit();
+    const used = new Set();
     rows.forEach((row, r) => {
-      const subSentences = row.text.split(/(?<=\.)\s+/).filter(Boolean);
-      const variedSubs = subSentences.map((sub, subIdx) => {
-        const varied = diversifySentence(sub, r + 1, subIdx, usedSentences);
-        if (varied !== sub) variedCount++;
-        return varied;
-      });
-      row.text = trimToByteLimit(variedSubs.join(' '), maxB);
+      const sents = String(row.text || '').split(/(?<=\.)\s+/).filter(Boolean);
+      const varied = sents.map((s, j) => diversifySentence(s, r + 3, j, used));
+      row.text = trimToByteLimit(varied.join(' '), maxB);
       row.refined = false;
       row.spellChecked = false;
     });
@@ -5642,508 +5721,394 @@ ${JSON.stringify(existingList)}
     finishStepState.spellChecked = false;
     updateFinishFlowUI();
     renderRows();
-    await showAlert(`① 표현 재변형 완료: 총 ${variedCount}개 문장의 표현을 새롭게 변형했습니다.\n다음 단계인 [② AI 문장 다듬기]를 진행해 보세요.`);
+    aiStatus('① 표현 재변형 완료 · 다음으로 ② AI 문장 다듬기를 진행하세요.');
+    setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
   };
 
   $('refineAI').onclick = async () => {
-    if (!rows.length) return showAlert('먼저 학생별 세특을 조합하세요.');
-    if ($('aiMode').value === 'offline' || !$('aiKey').value.trim()) {
-      const used = new Set();
-      rows.forEach((row, r) => {
-        const sents = row.text.split(/(?<=[.!?])\s+/).filter(Boolean);
-        row.text = sents.map((st, j) => diversifySentence(st, r + 1, j, used)).join(' ');
-        row.refined = true;
-      });
-      finishStepState.refined = true;
-      updateFinishFlowUI();
-      renderRows();
-      await showAlert('오프라인 어휘 다양화 규칙으로 중복 표현을 다듬었습니다.\n(AI 문맥 다듬기를 원하시면 설정에서 Gemini API 키를 입력하세요.)');
+    if (!rows.length) {
+      await showAlert('먼저 학생별 세특을 조합하세요.');
       return;
     }
-
-    let pending = rows.filter(r => !r.refined);
-    if (!pending.length) {
-      if (!(await showConfirm(`모든 학생(${rows.length}명)의 AI 문장 다듬기가 이미 완료되었습니다.\n전체 학생을 처음부터 다시 다듬을까요?`))) return;
-      rows.forEach(r => { r.refined = false; });
-      pending = rows;
-    } else if (pending.length === rows.length) {
-      if (!(await showConfirm(`총 ${rows.length}명의 학생별 세특 문장을 AI로 자연스럽게 다듬어 중복 표현을 제거할까요?`))) return;
+    if ($('aiMode').value !== 'ai' || !$('aiKey').value.trim()) {
+      await showAlert('AI 문장 다듬기를 사용하려면 설정(⚙)에서 Gemini API 키를 입력하고 "Gemini AI" 모드를 선택하세요.');
+      openModal($('uiDialog'));
+      return;
     }
+    let pendingIdx = rows.map((r, i) => (!r.refined ? i : -1)).filter(i => i >= 0);
+    if (!pendingIdx.length) {
+      if (!(await showConfirm('모든 학생의 AI 문장 다듬기가 이미 완료되었습니다. 처음부터 다시 다듬을까요?'))) return;
+      rows.forEach(r => { r.refined = false; });
+      pendingIdx = rows.map((_, i) => i);
+    }
+
+    const maxB = limit();
+    const subj = $('subject').value.trim();
 
     await aiLock(async () => {
       try {
         const batchSize = 5;
-        const alreadyDone = rows.length - pending.length;
-        for (let i = 0; i < pending.length; i += batchSize) {
-          const chunk = pending.slice(i, i + batchSize);
-          const progressDone = Math.min(alreadyDone + i + chunk.length, rows.length);
-          aiStatus(`AI 문장 다듬기 중 (${progressDone}/${rows.length}명)`);
-          const prompt = `당신은 2026학년도 학교생활기록부 기재요령에 정통한 교과세특 윤문 전문가다. 아래 학생별 세특 초안 배열의 핵심 교육 내용, 성취 수준, 사실 관계는 절대 변경하거나 새로 지어내지 말고, 학생 간에 중복되는 문장 구조·접속어·서술어 어휘만 서로 다르게 자연스럽게 변형하라.
+        for (let start = 0; start < pendingIdx.length; start += batchSize) {
+          const idxs = pendingIdx.slice(start, start + batchSize);
+          const doneNow = rows.filter(r => r.refined).length;
+          aiStatus(`② AI 문장 다듬기 진행 중 (${Math.min(rows.length, doneNow + idxs.length)}/${rows.length}명)`);
+          const payload = idxs.map(i => ({ rank: rows[i].rank, text: rows[i].text }));
+          const prompt = `당신은 2026학년도 학교생활기록부 교과세특 윤문 전문가다.
+아래 「${subj}」 교과 학생별 세특 초안을 자연스럽고 중복 없는 문장으로 다듬어라.
 [필수 규칙]
-- 관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장의 흐름을 유지할 것.
-- 각 학생 세특의 맨 첫 문장은 절대로 "더불어", "아울러", "또한", "이와 함께", "나아가", "이어서" 등 앞 문맥을 전제하는 접속어로 시작하지 말 것.
-- "우수함", "뛰어남", "탁월함", "적극적으로 참여함" 같은 추상적·과장 표현을 추가하지 말 것.
-- 대회·수상·방과후·MOOC·소논문·창체 중복 등 기재 제한 내용을 절대 포함하지 말 것.
-- 각 항목은 나이스 기준 **1,400~1,500바이트(약 465~498자, 절대 1,500바이트 초과 금지)**에 가깝게 밀도 있는 분량을 유지하고 명사형 종결(~함, ~보임)을 사용할 것.
-입력과 동일한 순서의 JSON 배열만 반환: [{"rank":1,"text":"다듬은 세특"}] 정확히 ${chunk.length}개.\n${JSON.stringify(chunk.map(r => ({ rank: r.rank, text: r.text })))}`;
-          const raw = await gemini(prompt);
-          const refined = JSON.parse(raw);
-          if (!Array.isArray(refined) || refined.length !== chunk.length) {
-            throw Error('AI 응답 형식이 일치하지 않습니다.');
+1. 각 학생의 원래 활동 근거, 개념 적용, 수준(상/중/하)과 성장 맥락을 유지하면서 어색한 연결이나 반복 서술어를 자연스럽게 윤문하라.
+2. 맨 첫 문장은 절대 "더불어·아울러·또한·이와 함께·나아가" 등의 접속어로 시작하지 말 것.
+3. 추상적 평가("우수함", "뛰어남", "탁월함", "적극적으로 참여함")와 기재 제한 항목(대회·수상·방과후·MOOC·소논문·창체)을 절대 추가하지 말 것.
+4. 나이스 기준 ${maxB}바이트 이내(가능하면 ${maxB - 60}~${maxB}바이트 수준 유지)의 명사형 종결(~함., ~보임.)로 작성하라.
+5. 입력과 동일한 순서의 JSON 배열만 반환하라: [{"rank":숫자,"text":"다듬은 세특"}]
+
+입력 데이터:
+${JSON.stringify(payload)}`;
+
+          const raw = await gemini(prompt, true);
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed) || parsed.length !== idxs.length) {
+            throw Error('AI 응답 개수가 요청한 학생 수와 일치하지 않습니다.');
           }
-          refined.forEach((item, idx) => {
-            if (item && typeof item.text === 'string' && item.text.trim()) {
-              const cleanText = sanitizeFirstSentence(item.text.trim());
-              if (bytes(cleanText) <= 1500) {
-                chunk[idx].text = cleanText;
-              }
-            }
-            chunk[idx].refined = true;
+          idxs.forEach((rowIdx, k) => {
+            const txt = sanitizeFirstSentence(String(parsed[k]?.text || rows[rowIdx].text).replace(/\s+/g, ' ').trim());
+            rows[rowIdx].text = trimToByteLimit(txt, maxB);
+            rows[rowIdx].refined = true;
+            rows[rowIdx].spellChecked = false;
           });
         }
         finishStepState.refined = true;
+        finishStepState.spellChecked = false;
         updateFinishFlowUI();
         renderRows();
-        aiStatus('AI 문장 다듬기 완료');
+        aiStatus('② AI 문장 다듬기 완료 · 다음으로 ③ 맞춤법 검사를 진행하세요.');
         setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
       } catch (e) {
         renderRows();
         const doneCount = rows.filter(r => r.refined).length;
         const remainCount = rows.length - doneCount;
-        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
-          throw e;
-        }
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) throw e;
         aiStatus(`AI 문장 다듬기 일시 중단 (${doneCount}/${rows.length}명 완료) · 다시 버튼을 눌러주세요.`);
         const guide = doneCount > 0
-          ? `일시적인 응답 지연으로 AI 문장 다듬기가 잠시 중단되었습니다.\n(현재 ${doneCount}/${rows.length}명 완료 · 남은 ${remainCount}명)\n\n다시 [② AI 문장 다듬기] 버튼을 눌러주세요.\n완료된 학생 이후부터 이어서 다듬기됩니다.`
+          ? `일시적인 응답 지연으로 AI 문장 다듬기가 잠시 중단되었습니다.\n(현재 ${doneCount}/${rows.length}명 완료 · 남은 ${remainCount}명)\n\n다시 [② AI 문장 다듬기] 버튼을 눌러주세요.\n완료된 학생 이후부터 이어서 진행됩니다.`
           : `일시적인 응답 지연으로 AI 문장 다듬기가 잠시 중단되었습니다.\n\n다시 [② AI 문장 다듬기] 버튼을 눌러주세요.`;
         await showAlert(guide);
       }
     });
   };
 
-  function offlineSpellFix(text) {
-    let s = sanitizeFirstSentence(String(text || ''));
-    const rules = [
-      [/\s+/g, ' '],
-      [/\s+([.,!?])/g, '$1'],
-      [/([.])(?=[^\s.\d])/g, '$1 '],
-      [/\.{2,}/g, '.'],
-      [/,,+/g, ','],
-      [/되있/g, '되어 있'],
-      [/돼있/g, '돼 있'],
-      [/할수있/g, '할 수 있'],
-      [/할수없/g, '할 수 없'],
-      [/할수\s/g, '할 수 '],
-      [/할줄/g, '할 줄'],
-      [/뿐만아니라/g, '뿐만 아니라'],
-      [/하는데있어/g, '하는 데 있어'],
-      [/있는데도/g, '있는 데도'],
-      [/안됨/g, '안 됨'],
-      [/올바른지\s*여부/g, '올바른지 여부'],
-      [/역활/g, '역할'],
-      [/금새/g, '금세'],
-      [/갯수/g, '개수'],
-      [/문안하/g, '무난하'],
-      [/어떻해/g, '어떻게'],
-      [/왠지\s*모르/g, '왠지 모르'],
-      [/웬만하면/g, '웬만하면'],
-      [/통해\s+통해/g, '통해'],
-      [/바탕으로\s+바탕으로/g, '바탕으로'],
-      [/함\.(?=\s*$)/, '함.']
-    ];
-    for (const [re, rep] of rules) {
-      s = s.replace(re, rep);
-    }
-    s = s.trim();
-    if (s && !/[.!?]$/.test(s)) s += '.';
-    return s;
-  }
-
   $('spellCheck').onclick = async () => {
-    if (!rows.length) return showAlert('먼저 학생별 세특을 조합하세요.');
+    if (!rows.length) {
+      await showAlert('먼저 학생별 세특을 조합하세요.');
+      return;
+    }
     const maxB = limit();
-
-    if ($('aiMode').value === 'offline' || !$('aiKey').value.trim()) {
-      let fixedRows = 0;
-      rows.forEach(row => {
-        const before = row.text;
-        const after = trimToByteLimit(offlineSpellFix(before), maxB);
-        if (after !== before) {
-          row.text = after;
-          fixedRows++;
-        }
-        row.spellChecked = true;
+    if ($('aiMode').value !== 'ai' || !$('aiKey').value.trim()) {
+      let fixed = 0;
+      rows.forEach(r => {
+        const next = trimToByteLimit(offlineSpellFix(r.text), maxB);
+        if (next !== r.text) fixed++;
+        r.text = next;
+        r.spellChecked = true;
       });
       finishStepState.spellChecked = true;
       updateFinishFlowUI();
       renderRows();
-      await showAlert(
-        `③ 기본 맞춤법·띄어쓰기 점검 완료: 총 ${rows.length}명 중 ${fixedRows}명의 표기·띄어쓰기·문장부호를 교정했습니다.\n` +
-        `(정밀한 문맥·맞춤법 검사를 원하시면 설정에서 Gemini API 키를 입력하세요.)\n\n` +
-        `이제 [④ 엑셀 다운로드 (.xlsx)]로 최종 저장할 수 있습니다.`
-      );
+      await showAlert(`오프라인 맞춤법·띄어쓰기 검사를 완료했습니다.\n(총 ${rows.length}명 중 ${fixed}명 자동 보정)`);
       return;
     }
 
-    let pending = rows.filter(r => !r.spellChecked);
-    if (!pending.length) {
-      if (!(await showConfirm(`모든 학생(${rows.length}명)의 맞춤법 검사가 이미 완료되었습니다.\n전체 학생을 처음부터 다시 검사할까요?`))) return;
+    let pendingIdx = rows.map((r, i) => (!r.spellChecked ? i : -1)).filter(i => i >= 0);
+    if (!pendingIdx.length) {
+      if (!(await showConfirm('모든 학생의 맞춤법 검사가 이미 완료되었습니다. 처음부터 다시 검사할까요?'))) return;
       rows.forEach(r => { r.spellChecked = false; });
-      pending = rows;
-    } else if (pending.length === rows.length) {
-      if (!(await showConfirm(`총 ${rows.length}명의 교과세특 전체에 대해 Gemini AI 한글 맞춤법·띄어쓰기·문장부호 정밀 검사를 실행할까요?`))) return;
+      pendingIdx = rows.map((_, i) => i);
     }
 
+    let changedCount = 0;
     await aiLock(async () => {
       try {
         const batchSize = 5;
-        const alreadyDone = rows.length - pending.length;
-        let fixedStudents = 0;
-        let totalFixes = 0;
+        for (let start = 0; start < pendingIdx.length; start += batchSize) {
+          const idxs = pendingIdx.slice(start, start + batchSize);
+          const doneNow = rows.filter(r => r.spellChecked).length;
+          aiStatus(`③ 전체 맞춤법 검사 진행 중 (${Math.min(rows.length, doneNow + idxs.length)}/${rows.length}명)`);
+          const payload = idxs.map(i => ({ rank: rows[i].rank, text: rows[i].text }));
+          const prompt = `당신은 대한민국 국립국어원 어문 규범(한글 맞춤법·띄어쓰기·문장부호) 교정 전문가다.
+아래 학생별 교과세특의 내용과 분량(나이스 ${maxB}바이트 이내), 명사형 종결(~함., ~보임.)은 그대로 유지하면서 오탈자, 띄어쓰기, 조사 호응, 문장부호 오류만 정확히 교정하라.
+맨 첫 문장에 "더불어·아울러·또한" 등 선두 접속어가 있다면 제거하라.
+입력과 동일한 순서의 JSON 배열만 반환하라: [{"rank":숫자,"text":"교정된 세특"}]
 
-        for (let i = 0; i < pending.length; i += batchSize) {
-          const chunk = pending.slice(i, i + batchSize);
-          const progressDone = Math.min(alreadyDone + i + chunk.length, rows.length);
-          aiStatus(`전체 맞춤법 검사 중 (${progressDone}/${rows.length}명)`);
-          const prompt = `당신은 대한민국 국립국어원 한글 맞춤법·표준어 규정·띄어쓰기 전문 교열가다.
-아래 학생별 교과세특 배열을 정밀 검사하여 오탈자, 띄어쓰기 오류, 조사 호응 오류, 문장부호 오류, 명백한 비문만 정확하게 교정하라.
-[필수 규칙]
-1. 원래의 교육 내용, 성취 수준, 구체적 행동, 사실 관계는 절대 임의로 변경·삭제·추가하지 말 것.
-2. 명사형 종결(~함., ~보임., ~제시함. 등)을 유지하고, 모든 문장 끝에 마침표를 정확히 표기할 것.
-3. 각 학생 세특의 맨 첫 문장은 절대 "더불어", "아울러", "또한", "이와 함께", "나아가" 등 접속어로 시작하지 말 것.
-4. 각 항목은 나이스 기준 1,500바이트를 절대 초과하지 않도록 유지할 것.
-5. 입력과 동일한 순서의 JSON 배열만 반환하라: [{"rank":1,"text":"교정된 세특","fixes":수정건수(정수)}] 정확히 ${chunk.length}개.
-${JSON.stringify(chunk.map(r => ({ rank: r.rank, text: r.text })))}`;
+입력 데이터:
+${JSON.stringify(payload)}`;
 
           const raw = await gemini(prompt, true);
-          const checked = JSON.parse(raw);
-          if (!Array.isArray(checked) || checked.length !== chunk.length) {
-            throw Error('AI 응답 형식이 일치하지 않습니다.');
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed) || parsed.length !== idxs.length) {
+            throw Error('AI 맞춤법 검사 응답 개수가 일치하지 않습니다.');
           }
-          checked.forEach((item, idx) => {
-            if (item && typeof item.text === 'string' && item.text.trim()) {
-              const cleaned = trimToByteLimit(offlineSpellFix(item.text.trim()), maxB);
-              if (cleaned !== chunk[idx].text) {
-                chunk[idx].text = cleaned;
-                fixedStudents++;
-                totalFixes += Math.max(1, Number(item.fixes) || 1);
-              }
-            }
-            chunk[idx].spellChecked = true;
+          idxs.forEach((rowIdx, k) => {
+            const next = trimToByteLimit(offlineSpellFix(parsed[k]?.text || rows[rowIdx].text), maxB);
+            if (next !== rows[rowIdx].text) changedCount++;
+            rows[rowIdx].text = next;
+            rows[rowIdx].spellChecked = true;
           });
         }
-
         finishStepState.spellChecked = true;
         updateFinishFlowUI();
         renderRows();
-        aiStatus('전체 맞춤법 검사 완료');
+        aiStatus('③ 맞춤법 검사 완료 · ④ 엑셀 다운로드를 진행하세요.');
         setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
-        await showAlert(
-          `③ 전체 맞춤법 검사 완료!\n` +
-          `이번 검사에서 ${fixedStudents}명의 기록 중 약 ${totalFixes}건의 맞춤법·띄어쓰기·문장부호를 교정했습니다.\n\n` +
-          `이제 [④ 엑셀 다운로드 (.xlsx)]를 눌러 최종 저장해 주세요.`
-        );
+        await showAlert(`전체 맞춤법 검사를 완료했습니다.\n(총 ${rows.length}명 검사 · ${changedCount}명 교정 반영)`);
       } catch (e) {
         renderRows();
         const doneCount = rows.filter(r => r.spellChecked).length;
         const remainCount = rows.length - doneCount;
-        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
-          throw e;
-        }
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) throw e;
         aiStatus(`맞춤법 검사 일시 중단 (${doneCount}/${rows.length}명 완료) · 다시 버튼을 눌러주세요.`);
         const guide = doneCount > 0
-          ? `일시적인 응답 지연으로 맞춤법 검사가 잠시 중단되었습니다.\n(현재 ${doneCount}/${rows.length}명 완료 · 남은 ${remainCount}명)\n\n다시 [③ 맞춤법 검사] 버튼을 눌러주세요.\n완료된 학생 이후부터 이어서 검사됩니다.`
+          ? `일시적인 응답 지연으로 맞춤법 검사가 잠시 중단되었습니다.\n(현재 ${doneCount}/${rows.length}명 완료 · 남은 ${remainCount}명)\n\n다시 [③ 맞춤법 검사] 버튼을 눌러주세요.\n완료된 학생 이후부터 이어서 진행됩니다.`
           : `일시적인 응답 지연으로 맞춤법 검사가 잠시 중단되었습니다.\n\n다시 [③ 맞춤법 검사] 버튼을 눌러주세요.`;
         await showAlert(guide);
       }
     });
   };
 
-  $('limit').onchange = renderRows;
-
   $('xlsxExport').onclick = async () => {
-    if (!rows.length) return showAlert('먼저 세특을 생성하세요.');
-    if (rows.some(x => bytes(x.text) > 1500)) return showAlert('1500바이트를 초과한 기록을 수정하세요.');
-    const banCount = rows.filter(x => lintSetuk(x.text).bans.length > 0).length;
-    if (banCount > 0 && !(await showConfirm(`기재 제한 항목(대회·수상·방과후·MOOC·소논문·창체 중복 등)이 의심되는 기록이 ${banCount}명 있습니다.\n무시하고 엑셀을 다운로드할까요?`))) {
+    if (!rows.length) {
+      await showAlert('다운로드할 학생별 세특이 없습니다.');
       return;
     }
+    const overCnt = rows.filter(r => bytes(r.text) > 1500).length;
+    const warnCnt = rows.filter(r => {
+      const l = lintSetuk(r.text);
+      return l.bans.length > 0 || l.vagues.length > 0;
+    }).length;
+    if (overCnt > 0 || warnCnt > 0) {
+      const ok = await showConfirm(`1500바이트 초과 ${overCnt}명, 기재요령 점검 주의 ${warnCnt}명이 있습니다.\n그래도 엑셀 파일로 다운로드할까요?`);
+      if (!ok) return;
+    }
+
     const cols = activeCriteria.length
       ? activeCriteria
       : items.filter(x => x.on).map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
-    const header = cols.length
-      ? ['순위', ...cols.map(c => c.short), '교과세특', '글자 수', '나이스 기준 바이트']
-      : ['순위', '수준 조합', '교과세특', '글자 수', '나이스 기준 바이트'];
-    const bodyRows = rows.map(x => {
-      if (cols.length) {
-        const mat = Array.isArray(x.matrix) ? cols.map((_, idx) => x.matrix[idx] || '') : Array(cols.length).fill('');
-        return [x.rank, ...mat, x.text, len(x.text), bytes(x.text)];
-      }
-      return [x.rank, x.p, x.text, len(x.text), bytes(x.text)];
-    });
-    const blob = buildXlsxBlob([header, ...bodyRows], '교과세특');
-    const url = URL.createObjectURL(blob);
-    const a = node('a');
-    a.href = url;
-    a.download = `교과세특_${$('subject').value.trim() || '결과'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  };
-
-  $('template').onclick = async () => {
-    try {
-      const sampleRows = [
-        ['성취기준 코드', '성취기준 내용'],
-        ['12정01-01', '유무선 네트워크 특성 이해 및 시스템 간 공유·협력·소통을 위한 네트워크 구성'],
-        ['12정02-03', '빅데이터 개념과 특징 이해 및 문제 해결에 적합한 데이터 수집'],
-        ['12정03-04', '자료형 종류와 특성 이해 및 적합한 자료형을 활용한 프로그램 작성'],
-        ['12정04-02', '기계학습 개념 이해 및 지도학습과 비지도학습 비교·분석'],
-        ['12정05-02', '보호할 정보와 공유할 정보 구분 및 올바른 정보 보호 실천']
+    const header = ['순위', ...cols.map(c => c.short), '교과세특', '글자수', '바이트'];
+    const dataRows = rows.map(r => {
+      const mat = Array.isArray(r.matrix) ? r.matrix : Array(cols.length).fill('');
+      return [
+        r.rank,
+        ...cols.map((_, i) => mat[i] || ''),
+        r.text,
+        len(r.text),
+        bytes(r.text)
       ];
-      const blob = buildXlsxBlob(sampleRows, '성취기준양식');
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = '성취기준_엑셀입력양식.xlsx';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-    } catch (e) {
-      await showAlert('엑셀 양식 다운로드 오류: ' + e.message);
-    }
-  };
-
-  $('import').onclick = () => $('txtfile').click();
-  $('txtfile').onchange = async () => {
-    const f = $('txtfile').files[0];
-    if (!f) return;
-    const key = libraryKey();
-    try {
-      if (!/\.xlsx$/i.test(f.name)) {
-        throw Error('엑셀(.xlsx) 파일만 업로드할 수 있습니다.');
-      }
-      const buf = await f.arrayBuffer();
-      const parsedRows = await parseXlsxRows(buf);
-      const list = readStandardsFromRows(parsedRows);
-      if (key !== libraryKey()) throw Error('과목이 변경되었습니다. 다시 업로드하세요.');
-      if (items.length && !(await showConfirm(`현재 ${$('subject').value} 성취기준 목록을 ${list.length}개로 교체할까요? 기존 학습활동과 진술문도 초기화됩니다.`))) return;
-      items = list.map(t => ({ t, custom: true, on: false, act: '', s: [] }));
-      saveCriteria();
-      $('filter').value = '';
-      invalidate(1);
-      render();
-      $('importStatus').textContent = ` ${list.length}개 등록 완료`;
-    } catch (e) {
-      await showAlert('엑셀 파일 가져오기 실패: ' + e.message);
-    } finally {
-      $('txtfile').value = '';
-    }
-  };
-
-  $('projectSave').onclick = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }));
+    });
+    const blob = buildXlsxBlob([header, ...dataRows], '교과세특');
     const a = document.createElement('a');
-    a.href = url;
-    a.download = '교과세특_작업_' + new Date().toISOString().slice(0, 10) + '.json';
+    a.href = URL.createObjectURL(blob);
+    const subj = ($('subject').value.trim() || '교과').replace(/[\\/:*?"<>|]/g, '_');
+    a.download = `교과세특_${subj}_${rows.length}명.xlsx`;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+
+  /* Save / Load / Project JSON */
+  function exportProjectData() {
+    return {
+      version: 'autosp_v1_20261216_1017',
+      fields: Object.fromEntries(fields.map(k => [k, $(k).value])),
+      items,
+      rows,
+      activeCriteria,
+      stage
+    };
+  }
+
+  function applyProjectData(data) {
+    if (!data || !Array.isArray(data.items)) throw Error('올바른 작업 파일 형식이 아닙니다.');
+    if (Array.isArray(data.fields)) {
+      fields.forEach((k, i) => { if (data.fields[i] !== undefined) $(k).value = data.fields[i]; });
+    } else if (data.fields && typeof data.fields === 'object') {
+      fields.forEach(k => { if (data.fields[k] !== undefined) $(k).value = data.fields[k]; });
+    }
+    subjectOptions(false);
+    items = data.items;
+    rows = Array.isArray(data.rows) ? data.rows : [];
+    activeCriteria = Array.isArray(data.activeCriteria) ? data.activeCriteria : [];
+    counts();
+    render();
+    renderRows();
+    updateFinishFlowUI();
+    showStage(Number.isInteger(data.stage) ? data.stage : (rows.length ? 4 : 1), true);
+  }
 
   $('save').onclick = async () => {
     try {
-      localStorage.setItem('setuk-v15-project', JSON.stringify(snapshot()));
-      await showAlert('브라우저에 저장했습니다.');
+      localStorage.setItem('setuk-v1', JSON.stringify(exportProjectData()));
+      await showAlert('현재 작업을 브라우저에 저장했습니다.');
     } catch (e) {
-      await showAlert('저장 실패: ' + e.message);
+      await showAlert('브라우저 저장 실패: ' + e.message);
     }
   };
 
   $('load').onclick = async () => {
     try {
-      const d = localStorage.getItem('setuk-v15-project');
-      if (d) {
-        restoreProject(JSON.parse(d));
-      } else {
-        const legacyRaw = localStorage.getItem('setuk-v1');
-        if (!legacyRaw) return showAlert('저장된 작업이 없습니다.');
-        const legacy = JSON.parse(legacyRaw);
-        const legacyFields = ['school', 'subject', 'n', 'a', 'b', 'c', 'limit'];
-        legacyFields.forEach((k, i) => { $(k).value = legacy.fields[i]; });
-        items = legacy.items;
-        rows = legacy.rows;
-        saveCriteria();
-        counts();
-        render();
-        renderRows();
-        subjectOptions(false);
-        showStage(rows.length ? 4 : items.some(x => x.on && x.s.length) ? 3 : items.some(x => x.on) ? 2 : 1, true);
+      const raw = localStorage.getItem('setuk-v1');
+      if (!raw) {
+        await showAlert('브라우저에 저장된 작업이 없습니다.');
+        return;
       }
+      applyProjectData(JSON.parse(raw));
+      await showAlert('저장된 작업을 불러왔습니다.');
     } catch (e) {
       await showAlert('불러오기 실패: ' + e.message);
     }
+  };
+
+  $('projectSave').onclick = () => {
+    const blob = new Blob([JSON.stringify(exportProjectData(), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const subj = ($('subject').value.trim() || '교과').replace(/[\\/:*?"<>|]/g, '_');
+    a.download = `세특작업_${subj}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   $('projectOpen').onclick = () => $('projectFile').click();
-  $('projectFile').onchange = async () => {
-    const f = $('projectFile').files[0];
-    if (!f) return;
+
+  $('projectFile').onchange = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
     try {
-      const d = JSON.parse(await f.text());
-      if (await showConfirm('현재 작업을 파일의 내용으로 교체할까요?')) restoreProject(d);
-    } catch (e) {
-      await showAlert('불러오기 실패: ' + e.message);
-    } finally {
-      $('projectFile').value = '';
+      const text = await file.text();
+      applyProjectData(JSON.parse(text));
+      await showAlert('작업 파일을 불러왔습니다.');
+    } catch (err) {
+      await showAlert('작업 파일 불러오기 실패: ' + err.message);
     }
   };
 
-  /* AI Settings Dialog Bindings */
-  $('aiList').onclick = () => aiLock(async () => {
-    aiStatus('API 키 인증 및 모델 조회 중…');
-    await listModels();
-  });
-
-  $('aiPick').onchange = () => {
-    $('aiModel').value = $('aiPick').value;
-    updateModeBadge();
-  };
-
-  $('aiKey').oninput = updateModeBadge;
-  $('aiModel').oninput = updateModeBadge;
-
-  $('aiTest').onclick = () => aiLock(async () => {
-    aiStatus('연결 테스트 중…');
-    if (!$('aiModel').value.trim()) throw Error('모델 ID를 직접 입력하거나 모델 조회 후 선택하세요.');
-    await gemini('Reply with OK only.', false);
-    aiStatus('Gemini 실제 생성 연결 성공: ' + $('aiModel').value);
-  });
-
-  $('aiForget').onclick = () => {
-    $('aiKey').value = '';
-    $('aiModel').value = 'gemini-3.5-flash-lite';
-    $('aiPick').replaceChildren(new Option('먼저 모델을 조회하세요', ''));
-    $('aiModels').replaceChildren();
-    aiStatus('API 키를 지웠습니다.');
-  };
-
-  $('aiMode').onchange = () => {
-    aiStatus($('aiMode').value === 'ai' ? 'Gemini AI 모드' : '오프라인 규칙 모드');
-    setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 2500);
-  };
-
-  /* Theme & UI Settings */
-  const root = document.documentElement;
-  const defaults = { uiTheme: 'white', uiFont: '16', uiWidth: '1120px', uiDensity: 'normal', uiCols: 'auto', uiHeight: '150' };
+  /* AI & UI Settings Dialog Events */
   const themes = {
-    white:  ['#f1f5f9', '#ffffff', '#f8fafc', '#17263d', '#52657b', '#cbd5e1', '#1764a0', '#124e7d', '#e0effa', '#164e83', '#ffffff'],
-    black:  ['#0f1318', '#1a2029', '#222a36', '#e8edf5', '#9aa8bc', '#3b4656', '#3882c4', '#2b6da8', '#1e3248', '#9bcaff', '#141920'],
-    blue:   ['#e5f1fa', '#f8fcff', '#eef6fc', '#16354b', '#46677e', '#b7d4e6', '#126b9a', '#0e557b', '#d6ebf7', '#14577e', '#ffffff'],
-    green:  ['#e8f1e9', '#f8fcf8', '#eef6ef', '#203d2c', '#4c6c57', '#bfd3c2', '#286747', '#1f5238', '#d7ebdc', '#225b3b', '#ffffff'],
-    purple: ['#f0eafa', '#fcf9ff', '#f5f0fc', '#392950', '#6a577e', '#d7c8e8', '#7050a0', '#5a3e84', '#e5daf5', '#62428d', '#ffffff']
+    white:  { '--bg':'#f1f5f9','--panel':'#ffffff','--panel-sub':'#f8fafc','--ink':'#17263d','--muted':'#52657b','--line':'#cbd5e1','--accent':'#1764a0','--accent-hover':'#124e7d','--accent-soft':'#e0effa','--heading':'#164e83','--field':'#ffffff','--warn-bg':'#fffbeb' },
+    black:  { '--bg':'#0f172a','--panel':'#1e293b','--panel-sub':'#0f172a','--ink':'#f1f5f9','--muted':'#94a3b8','--line':'#334155','--accent':'#38bdf8','--accent-hover':'#0ea5e9','--accent-soft':'#1e3a5f','--heading':'#7dd3fc','--field':'#0f172a','--warn-bg':'#422006' },
+    blue:   { '--bg':'#eff6ff','--panel':'#ffffff','--panel-sub':'#f0f7ff','--ink':'#1e293b','--muted':'#475569','--line':'#bfdbfe','--accent':'#2563eb','--accent-hover':'#1d4ed8','--accent-soft':'#dbeafe','--heading':'#1e40af','--field':'#ffffff','--warn-bg':'#fffbeb' },
+    green:  { '--bg':'#f0fdf4','--panel':'#ffffff','--panel-sub':'#f2fbf5','--ink':'#14532d','--muted':'#4b5563','--line':'#bbf7d0','--accent':'#15803d','--accent-hover':'#166534','--accent-soft':'#dcfce7','--heading':'#166534','--field':'#ffffff','--warn-bg':'#fffbeb' },
+    purple: { '--bg':'#f5f3ff','--panel':'#ffffff','--panel-sub':'#faf5ff','--ink':'#2e1065','--muted':'#5b5575','--line':'#ddd6fe','--accent':'#6d28d9','--accent-hover':'#5b21b6','--accent-soft':'#ede9fe','--heading':'#5b21b6','--field':'#ffffff','--warn-bg':'#fffbeb' }
   };
-  let cfg = { ...defaults };
-  try {
-    Object.assign(cfg, JSON.parse(localStorage.getItem('setuk-ui-v14') || '{}'));
-  } catch (e) {}
 
   function applyUI() {
-    const t = themes[cfg.uiTheme] || themes.white;
-    ['bg', 'panel', 'panel-sub', 'ink', 'muted', 'line', 'accent', 'accent-hover', 'accent-soft', 'heading', 'field']
-      .forEach((k, i) => root.style.setProperty('--' + k, t[i]));
-    root.style.colorScheme = cfg.uiTheme === 'black' ? 'dark' : 'light';
-    const density = { compact: [16, 8], normal: [26, 14], relaxed: [34, 20] }[cfg.uiDensity] || [26, 14];
-    const vars = {
-      fs: cfg.uiFont + 'px',
-      mw: cfg.uiWidth,
-      pad: density[0] + 'px',
-      gap: density[1] + 'px',
-      ta: cfg.uiHeight + 'px',
-      cols: cfg.uiCols === 'auto'
-        ? 'repeat(auto-fit,minmax(min(100%,290px),1fr))'
-        : `repeat(${cfg.uiCols},minmax(0,1fr))`
-    };
-    Object.entries(vars).forEach(([k, v]) => root.style.setProperty('--' + k, v));
-    $('uiHeightLabel').textContent = cfg.uiHeight + 'px';
-    try { localStorage.setItem('setuk-ui-v14', JSON.stringify(cfg)); } catch (e) {}
+    const root = document.documentElement.style;
+    const t = themes[$('uiTheme').value] || themes.white;
+    Object.entries(t).forEach(([k, v]) => root.setProperty(k, v));
+    root.setProperty('--fs', $('uiFont').value + 'px');
+    root.setProperty('--mw', $('uiWidth').value);
+    const dens = $('uiDensity').value;
+    root.setProperty('--pad', dens === 'compact' ? '18px' : dens === 'relaxed' ? '32px' : '26px');
+    root.setProperty('--gap', dens === 'compact' ? '10px' : dens === 'relaxed' ? '20px' : '14px');
+    const cols = $('uiCols').value;
+    root.setProperty('--cols', cols === 'auto' ? 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))' : `repeat(${cols}, minmax(0, 1fr))`);
+    root.setProperty('--ta', $('uiHeight').value + 'px');
+    $('uiHeightLabel').textContent = $('uiHeight').value + 'px';
+    try {
+      localStorage.setItem('setuk-ui', JSON.stringify({
+        theme: $('uiTheme').value,
+        font: $('uiFont').value,
+        width: $('uiWidth').value,
+        density: $('uiDensity').value,
+        cols: $('uiCols').value,
+        height: $('uiHeight').value
+      }));
+    } catch (e) {}
   }
 
-  function syncUI() {
-    Object.keys(defaults).forEach(k => { $(k).value = cfg[k]; });
+  function loadUI() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('setuk-ui'));
+      if (saved) {
+        if (saved.theme) $('uiTheme').value = saved.theme;
+        if (saved.font) $('uiFont').value = saved.font;
+        if (saved.width) $('uiWidth').value = saved.width;
+        if (saved.density) $('uiDensity').value = saved.density;
+        if (saved.cols) $('uiCols').value = saved.cols;
+        if (saved.height) $('uiHeight').value = saved.height;
+      }
+    } catch (e) {}
     applyUI();
   }
 
-  Object.keys(defaults).forEach(k => {
-    $(k).addEventListener('input', e => {
-      cfg[k] = e.target.value;
-      applyUI();
-    });
+  ['uiTheme', 'uiFont', 'uiWidth', 'uiDensity', 'uiCols', 'uiHeight'].forEach(id => {
+    $(id).oninput = applyUI;
+    $(id).onchange = applyUI;
   });
+
+  $('uiReset').onclick = () => {
+    $('uiTheme').value = 'white';
+    $('uiFont').value = '16';
+    $('uiWidth').value = '1120px';
+    $('uiDensity').value = 'normal';
+    $('uiCols').value = 'auto';
+    $('uiHeight').value = '150';
+    applyUI();
+  };
 
   $('settingsGear').onclick = () => openModal($('uiDialog'));
   $('modeBadge').onclick = () => openModal($('uiDialog'));
   $('uiClose').onclick = () => closeModal($('uiDialog'));
-  $('uiDone').onclick = () => closeModal($('uiDialog'));
-  $('uiReset').onclick = () => { cfg = { ...defaults }; syncUI(); };
-
-  function purgeAndResetApp() {
-    try {
-      const keysToRemove = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && (k.startsWith('setuk-criteria-') || k === 'setuk-v15-project' || k === 'setuk-v1')) {
-          keysToRemove.push(k);
-        }
-      }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-    } catch (e) {}
-
-    verifiedKeys.clear();
-    $('school').value = '고등학교';
-    $('cluster').value = '정보·통신';
-    $('subject').value = '정보';
-    $('n').value = '20';
-    $('perStudent').value = '4';
-    $('a').value = '20';
-    $('b').value = '60';
-    $('c').value = '20';
-    ratioTouched = [];
-    $('limit').value = '1500';
-    $('filter').value = '';
-    $('custom').value = '';
-    $('importStatus').textContent = '';
-    if ($('aiVerifyStatus')) $('aiVerifyStatus').textContent = '';
-
-    reset(false);
-    counts();
+  $('uiDone').onclick = () => {
     updateModeBadge();
-    showStage(0, true);
-  }
+    closeModal($('uiDialog'));
+  };
 
-  $('welcomeConfirm').onclick = () => {
-    const initialKey = ($('welcomeApiKey')?.value || '').trim();
-    if (initialKey) {
-      $('aiKey').value = initialKey;
-      $('aiMode').value = 'ai';
-    }
-    purgeAndResetApp();
-    closeModal($('welcomeDialog'));
-    if (initialKey) {
-      verifyStandardsWithAI(true);
+  $('aiMode').onchange = updateModeBadge;
+  $('aiKey').oninput = updateModeBadge;
+  $('aiModel').oninput = updateModeBadge;
+
+  $('aiPick').onchange = () => {
+    if ($('aiPick').value) {
+      $('aiModel').value = $('aiPick').value;
+      updateModeBadge();
     }
   };
 
-  /* Initial Boot */
-  syncUI();
-  reset();
-  counts();
-  updateModeBadge();
-  updateFinishFlowUI();
-  showStage(0);
-  openModal($('welcomeDialog'));
+  $('aiForget').onclick = () => {
+    $('aiKey').value = '';
+    $('welcomeApiKey').value = '';
+    aiStatus('API 키를 지웠습니다.');
+  };
+
+  $('aiList').onclick = () => aiLock(() => listModels());
+
+  $('aiTest').onclick = () => aiLock(async () => {
+    aiStatus('연결 테스트 중…');
+    const res = await gemini('Reply only with OK.', false);
+    aiStatus('연결 성공 (' + $('aiModel').value.trim() + '): ' + res.trim().slice(0, 30));
+    await showAlert('Gemini API 연결에 성공했습니다!\n사용 모델: ' + $('aiModel').value.trim());
+  });
+
+  /* Welcome Modal & App Initialization */
+  $('welcomeConfirm').onclick = () => {
+    const key = $('welcomeApiKey').value.replace(/[\s'"]+/g, '');
+    if (key) {
+      $('aiKey').value = key;
+      $('aiMode').value = 'ai';
+    }
+    updateModeBadge();
+    closeModal($('welcomeDialog'));
+    if (key) verifyStandardsWithAI(true);
+  };
+
+  window.addEventListener('DOMContentLoaded', () => {
+    loadUI();
+    reset(false);
+    counts();
+    updateFinishFlowUI();
+    updateModeBadge();
+    showStage(0);
+    openModal($('welcomeDialog'));
+  });
 })();
 </script>
 </body>
