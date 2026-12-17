@@ -1544,13 +1544,15 @@ dialog[open] {
         <p id="summary" style="margin-top:6px;"></p>
       </div>
       <div class="finishFlowWrap">
-        <span class="finishFlowHint" id="finishFlowHint">권장 마무리 순서: ① 표현 재변형 → ② AI 문장 다듬기 → ③ 엑셀 다운로드</span>
+        <span class="finishFlowHint" id="finishFlowHint">권장 마무리 순서: ① 표현 재변형 → ② AI 문장 다듬기 → ③ 맞춤법 검사 → ④ 엑셀 다운로드</span>
         <div class="finishFlow">
           <button type="button" id="reDiversify" class="secondary sm flowStepBtn nextFocus" title="1단계: 중복되는 문장 표현과 서술어를 즉시 변형합니다">① 표현 재변형</button>
           <span class="flowArrow" aria-hidden="true">→</span>
           <button type="button" id="refineAI" class="secondary sm flowStepBtn" title="2단계: Gemini AI를 이용해 학생별 중복 문맥을 자연스럽게 다듬습니다">② AI 문장 다듬기</button>
           <span class="flowArrow" aria-hidden="true">→</span>
-          <button type="button" id="xlsxExport" class="secondary sm flowStepBtn" title="3단계: 최종 점검 후 나이스 입력용 엑셀 파일로 저장합니다">③ 엑셀 다운로드 (.xlsx)</button>
+          <button type="button" id="spellCheck" class="secondary sm flowStepBtn" title="3단계: 전체 학생 세특의 한글 맞춤법·띄어쓰기·문장부호를 일괄 검사하고 교정합니다">③ 맞춤법 검사</button>
+          <span class="flowArrow" aria-hidden="true">→</span>
+          <button type="button" id="xlsxExport" class="secondary sm flowStepBtn" title="4단계: 최종 점검 후 나이스 입력용 엑셀 파일로 저장합니다">④ 엑셀 다운로드 (.xlsx)</button>
           <button type="button" id="save" class="secondary sm" style="margin-left:6px;">브라우저 저장</button>
         </div>
       </div>
@@ -1594,23 +1596,23 @@ dialog[open] {
   let stage = 0;
   let aiBusy = false;
   let verifyBusy = false;
-  let finishStepState = { diversified: false, refined: false };
+  let finishStepState = { diversified: false, refined: false, spellChecked: false };
   const verifiedKeys = new Set();
 
   function updateFinishFlowUI() {
     const b1 = $('reDiversify');
     const b2 = $('refineAI');
-    const b3 = $('xlsxExport');
+    const b3 = $('spellCheck');
+    const b4 = $('xlsxExport');
     const hint = $('finishFlowHint');
-    if (!b1 || !b2 || !b3) return;
+    if (!b1 || !b2 || !b3 || !b4) return;
 
-    b1.classList.remove('nextFocus', 'done');
-    b2.classList.remove('nextFocus', 'done');
-    b3.classList.remove('nextFocus', 'done');
+    [b1, b2, b3, b4].forEach(btn => btn.classList.remove('nextFocus', 'done'));
 
     b1.textContent = finishStepState.diversified ? '✓ ① 표현 재변형 완료' : '① 표현 재변형';
     b2.textContent = finishStepState.refined ? '✓ ② AI 문장 다듬기 완료' : '② AI 문장 다듬기';
-    b3.textContent = '③ 엑셀 다운로드 (.xlsx)';
+    b3.textContent = finishStepState.spellChecked ? '✓ ③ 맞춤법 검사 완료' : '③ 맞춤법 검사';
+    b4.textContent = '④ 엑셀 다운로드 (.xlsx)';
 
     if (!finishStepState.diversified) {
       b1.classList.add('nextFocus');
@@ -1619,11 +1621,17 @@ dialog[open] {
       b1.classList.add('done');
       b2.classList.add('nextFocus');
       if (hint) hint.textContent = '다음 단계: [② AI 문장 다듬기]로 학생별 문맥을 자연스럽게 윤문하세요.';
-    } else {
+    } else if (!finishStepState.spellChecked) {
       b1.classList.add('done');
       b2.classList.add('done');
       b3.classList.add('nextFocus');
-      if (hint) hint.textContent = '마무리 완료! 내용을 확인한 뒤 [③ 엑셀 다운로드 (.xlsx)]를 눌러 저장하세요.';
+      if (hint) hint.textContent = '다음 단계: [③ 맞춤법 검사]로 전체 기록의 오탈자·띄어쓰기·문장부호를 최종 점검하세요.';
+    } else {
+      b1.classList.add('done');
+      b2.classList.add('done');
+      b3.classList.add('done');
+      b4.classList.add('nextFocus');
+      if (hint) hint.textContent = '모든 점검 완료! 내용을 확인한 뒤 [④ 엑셀 다운로드 (.xlsx)]를 눌러 저장하세요.';
     }
   }
 
@@ -4046,23 +4054,34 @@ dialog[open] {
       scored.sort((a, b) => a.cost - b.cost);
       const chosenIdx = scored.slice(0, count).map(x => x.idx).sort((a, b) => a - b);
 
-      const chosenSet = new Set(chosenIdx);
-      for (const idx of chosenIdx) {
+      chosenIdx.forEach(idx => {
         globalCount[idx]++;
         tierCount[tier][idx]++;
         lastUsed[idx] = r;
-      }
-      recentPicks.push(chosenSet);
-      if (recentPicks.length > 3) recentPicks.shift();
+      });
+      recentPicks.push(new Set(chosenIdx));
+      if (recentPicks.length > 2) recentPicks.shift();
 
-      assignments.push(chosenIdx.map(origIdx => ({ item: list[origIdx], origIdx })));
+      assignments.push(chosenIdx.map(idx => ({ item: list[idx], origIdx: idx })));
     }
+
     return assignments;
+  }
+
+  const leadingConnectorRe = /^(?:아울러|더불어|이와\s*함께|또한|나아가|이어서|뿐만\s*아니라|게다가)\s+/;
+
+  function sanitizeFirstSentence(text) {
+    return String(text || '').trim().replace(leadingConnectorRe, '');
   }
 
   function diversifySentence(sentence, r, j, usedSentences) {
     let s = sentence.trim();
-    const verbSwaps = [
+    if (j === 0) {
+      s = sanitizeFirstSentence(s);
+    }
+    const phraseSwaps = [
+      [/바탕으로/g, ['바탕으로', '토대로', '기반으로', '근거로']],
+      [/적합한/g, ['적합한', '알맞은', '효과적인', '타당한']],
       [/분석함\./g, ['분석함.', '파악함.', '고찰함.', '탐구함.']],
       [/설명함\./g, ['설명함.', '서술함.', '제시함.', '표현함.']],
       [/정리함\./g, ['정리함.', '요약함.', '체계화함.', '구체화함.']],
@@ -4071,17 +4090,20 @@ dialog[open] {
       [/제안함\./g, ['제안함.', '모색함.', '도출함.', '구상함.']],
       [/적용함\./g, ['적용함.', '활용함.', '구현함.', '반영함.']]
     ];
-    for (const [regex, variants] of verbSwaps) {
+    for (const [regex, variants] of phraseSwaps) {
       if (regex.test(s)) {
         s = s.replace(regex, variants[(r + j) % variants.length]);
       }
     }
-    if (usedSentences.has(s) && j > 0) {
+    if (j > 0 && usedSentences.has(s)) {
       const connectors = ['아울러 ', '더불어 ', '이와 함께 ', '또한 '];
       const prefix = connectors[(r + j) % connectors.length];
-      if (!connectors.some(c => s.startsWith(c))) {
+      if (!leadingConnectorRe.test(s)) {
         s = prefix + s;
       }
+    }
+    if (j === 0) {
+      s = sanitizeFirstSentence(s);
     }
     usedSentences.add(s);
     return s;
@@ -4154,7 +4176,7 @@ dialog[open] {
         text: finalText
       };
     });
-    finishStepState = { diversified: false, refined: false };
+    finishStepState = { diversified: false, refined: false, spellChecked: false };
     updateFinishFlowUI();
     renderRows();
     return true;
@@ -4706,7 +4728,7 @@ ${JSON.stringify(existingList)}
   async function aiLock(fn) {
     if (aiBusy) return;
     aiBusy = true;
-    const lockIds = ['make', 'combine', 'refineAI', 'aiList', 'aiTest', 'aiVerifyBtn'];
+    const lockIds = ['make', 'combine', 'refineAI', 'spellCheck', 'aiList', 'aiTest', 'aiVerifyBtn'];
     lockIds.forEach(id => { if ($(id)) $(id).disabled = true; });
     try {
       await fn();
@@ -4773,17 +4795,33 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       return;
     }
     await aiLock(async () => {
-      for (let i = 0; i < pending.length; i++) {
-        aiStatus(`진술문 생성 중 ${i + 1}/${pending.length}`);
-        const x = pending[i];
-        Object.assign(x, await aiDraft(x));
-        rows = [];
+      try {
+        for (let i = 0; i < pending.length; i++) {
+          const doneNow = sel.length - pending.length + i;
+          aiStatus(`진술문 생성 중 ${doneNow + 1}/${sel.length}`);
+          const x = pending[i];
+          Object.assign(x, await aiDraft(x));
+          rows = [];
+        }
+        render();
+        renderRows();
+        showStage(3, true);
+        aiStatus('진술문 생성 완료');
+        setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
+      } catch (e) {
+        render();
+        renderRows();
+        const doneCount = sel.filter(x => x.s && x.s.length === 6).length;
+        const remainCount = sel.length - doneCount;
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
+          throw e;
+        }
+        aiStatus(`생성 일시 중단 (${doneCount}/${sel.length}개 완료) · 다시 생성 버튼을 눌러주세요.`);
+        const guide = doneCount > 0
+          ? `일시적인 응답 지연으로 진술문 생성이 잠시 중단되었습니다.\n(현재 ${doneCount}/${sel.length}개 완료 · 남은 ${remainCount}개)\n\n다시 [수준별 진술문 생성 →] 버튼을 눌러주세요.\n완료된 항목 이후부터 이어서 생성됩니다.`
+          : `일시적인 응답 지연으로 진술문 생성이 잠시 중단되었습니다.\n\n다시 [수준별 진술문 생성 →] 버튼을 눌러주세요.`;
+        await showAlert(guide);
       }
-      render();
-      renderRows();
-      showStage(3, true);
-      aiStatus('진술문 생성 완료');
-      setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
     });
   }
 
@@ -4794,12 +4832,20 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       return;
     }
     await aiLock(async () => {
-      aiStatus('다른 평가 관점 생성 중…');
-      Object.assign(x, await aiDraft(x, true));
-      invalidate(3);
-      render();
-      aiStatus('재생성 완료');
-      setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3000);
+      try {
+        aiStatus('다른 평가 관점 생성 중…');
+        Object.assign(x, await aiDraft(x, true));
+        invalidate(3);
+        render();
+        aiStatus('재생성 완료');
+        setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3000);
+      } catch (e) {
+        if (/HTTP 401|API key not valid/i.test(e.message || '')) {
+          throw e;
+        }
+        aiStatus('생성 일시 중단 · 다시 생성 버튼을 눌러주세요.');
+        await showAlert('일시적인 응답 지연으로 재생성이 잠시 중단되었습니다.\n\n다시 [다른 역량 조합 생성] 버튼을 눌러주세요.');
+      }
     });
   }
 
@@ -5101,7 +5147,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     rows.forEach((row, r) => {
       const subSentences = row.text.split(/(?<=\.)\s+/).filter(Boolean);
       const variedSubs = subSentences.map((sub, subIdx) => {
-        const varied = diversifySentence(sub, r + 1, subIdx + 1, usedSentences);
+        const varied = diversifySentence(sub, r + 1, subIdx, usedSentences);
         if (varied !== sub) variedCount++;
         return varied;
       });
@@ -5136,6 +5182,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
         const prompt = `당신은 2026학년도 학교생활기록부 기재요령에 정통한 교과세특 윤문 전문가다. 아래 학생별 세특 초안 배열의 핵심 교육 내용, 성취 수준, 사실 관계는 절대 변경하거나 새로 지어내지 말고, 학생 간에 중복되는 문장 구조·접속어·서술어 어휘만 서로 다르게 자연스럽게 변형하라.
 [필수 규칙]
 - 관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장의 흐름을 유지할 것.
+- 각 학생 세특의 맨 첫 문장은 절대로 "더불어", "아울러", "또한", "이와 함께", "나아가", "이어서" 등 앞 문맥을 전제하는 접속어로 시작하지 말 것.
 - "우수함", "뛰어남", "탁월함", "적극적으로 참여함" 같은 추상적·과장 표현을 추가하지 말 것.
 - 대회·수상·방과후·MOOC·소논문·창체 중복 등 기재 제한 내용을 절대 포함하지 말 것.
 - 각 항목은 나이스 기준 **1,400~1,500바이트(약 465~498자, 절대 1,500바이트 초과 금지)**에 가깝게 밀도 있는 분량을 유지하고 명사형 종결(~함, ~보임)을 사용할 것.
@@ -5145,7 +5192,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
         if (Array.isArray(refined) && refined.length === chunk.length) {
           refined.forEach((item, idx) => {
             if (item && typeof item.text === 'string' && item.text.trim()) {
-              const cleanText = item.text.trim();
+              const cleanText = sanitizeFirstSentence(item.text.trim());
               if (bytes(cleanText) <= 1500) {
                 chunk[idx].text = cleanText;
               }
@@ -5158,6 +5205,118 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       renderRows();
       aiStatus('AI 문장 다듬기 완료');
       setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
+    });
+  };
+
+  function offlineSpellFix(text) {
+    let s = sanitizeFirstSentence(String(text || ''));
+    const rules = [
+      [/\s+/g, ' '],
+      [/\s+([.,!?])/g, '$1'],
+      [/([.])(?=[^\s.\d])/g, '$1 '],
+      [/\.{2,}/g, '.'],
+      [/,,+/g, ','],
+      [/되있/g, '되어 있'],
+      [/돼있/g, '돼 있'],
+      [/할수있/g, '할 수 있'],
+      [/할수없/g, '할 수 없'],
+      [/할수\s/g, '할 수 '],
+      [/할줄/g, '할 줄'],
+      [/뿐만아니라/g, '뿐만 아니라'],
+      [/하는데있어/g, '하는 데 있어'],
+      [/있는데도/g, '있는 데도'],
+      [/안됨/g, '안 됨'],
+      [/올바른지\s*여부/g, '올바른지 여부'],
+      [/역활/g, '역할'],
+      [/금새/g, '금세'],
+      [/갯수/g, '개수'],
+      [/문안하/g, '무난하'],
+      [/어떻해/g, '어떻게'],
+      [/왠지\s*모르/g, '왠지 모르'],
+      [/웬만하면/g, '웬만하면'],
+      [/통해\s+통해/g, '통해'],
+      [/바탕으로\s+바탕으로/g, '바탕으로'],
+      [/함\.(?=\s*$)/, '함.']
+    ];
+    for (const [re, rep] of rules) {
+      s = s.replace(re, rep);
+    }
+    s = s.trim();
+    if (s && !/[.!?]$/.test(s)) s += '.';
+    return s;
+  }
+
+  $('spellCheck').onclick = async () => {
+    if (!rows.length) return showAlert('먼저 학생별 세특을 조합하세요.');
+    const maxB = limit();
+
+    if ($('aiMode').value === 'offline' || !$('aiKey').value.trim()) {
+      let fixedRows = 0;
+      rows.forEach(row => {
+        const before = row.text;
+        const after = trimToByteLimit(offlineSpellFix(before), maxB);
+        if (after !== before) {
+          row.text = after;
+          fixedRows++;
+        }
+      });
+      finishStepState.spellChecked = true;
+      updateFinishFlowUI();
+      renderRows();
+      await showAlert(
+        `③ 기본 맞춤법·띄어쓰기 점검 완료: 총 ${rows.length}명 중 ${fixedRows}명의 표기·띄어쓰기·문장부호를 교정했습니다.\n` +
+        `(정밀한 문맥·맞춤법 검사를 원하시면 설정에서 Gemini API 키를 입력하세요.)\n\n` +
+        `이제 [④ 엑셀 다운로드 (.xlsx)]로 최종 저장할 수 있습니다.`
+      );
+      return;
+    }
+
+    if (!(await showConfirm(`총 ${rows.length}명의 교과세특 전체에 대해 Gemini AI 한글 맞춤법·띄어쓰기·문장부호 정밀 검사를 실행할까요?`))) return;
+
+    await aiLock(async () => {
+      const batchSize = 5;
+      let fixedStudents = 0;
+      let totalFixes = 0;
+
+      for (let i = 0; i < rows.length; i += batchSize) {
+        const chunk = rows.slice(i, i + batchSize);
+        aiStatus(`전체 맞춤법 검사 중 (${Math.min(i + batchSize, rows.length)}/${rows.length}명)`);
+        const prompt = `당신은 대한민국 국립국어원 한글 맞춤법·표준어 규정·띄어쓰기 전문 교열가다.
+아래 학생별 교과세특 배열을 정밀 검사하여 오탈자, 띄어쓰기 오류, 조사 호응 오류, 문장부호 오류, 명백한 비문만 정확하게 교정하라.
+[필수 규칙]
+1. 원래의 교육 내용, 성취 수준, 구체적 행동, 사실 관계는 절대 임의로 변경·삭제·추가하지 말 것.
+2. 명사형 종결(~함., ~보임., ~제시함. 등)을 유지하고, 모든 문장 끝에 마침표를 정확히 표기할 것.
+3. 각 학생 세특의 맨 첫 문장은 절대 "더불어", "아울러", "또한", "이와 함께", "나아가" 등 접속어로 시작하지 말 것.
+4. 각 항목은 나이스 기준 1,500바이트를 절대 초과하지 않도록 유지할 것.
+5. 입력과 동일한 순서의 JSON 배열만 반환하라: [{"rank":1,"text":"교정된 세특","fixes":수정건수(정수)}] 정확히 ${chunk.length}개.
+${JSON.stringify(chunk.map(r => ({ rank: r.rank, text: r.text })))}`;
+
+        const raw = await gemini(prompt, true);
+        const checked = JSON.parse(raw);
+        if (Array.isArray(checked) && checked.length === chunk.length) {
+          checked.forEach((item, idx) => {
+            if (item && typeof item.text === 'string' && item.text.trim()) {
+              const cleaned = trimToByteLimit(offlineSpellFix(item.text.trim()), maxB);
+              if (cleaned !== chunk[idx].text) {
+                chunk[idx].text = cleaned;
+                fixedStudents++;
+                totalFixes += Math.max(1, Number(item.fixes) || 1);
+              }
+            }
+          });
+        }
+      }
+
+      finishStepState.spellChecked = true;
+      updateFinishFlowUI();
+      renderRows();
+      aiStatus('전체 맞춤법 검사 완료');
+      setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
+      await showAlert(
+        `③ 전체 맞춤법 검사 완료!\n` +
+        `총 ${rows.length}명 중 ${fixedStudents}명의 기록에서 약 ${totalFixes}건의 맞춤법·띄어쓰기·문장부호를 교정했습니다.\n\n` +
+        `이제 [④ 엑셀 다운로드 (.xlsx)]를 눌러 최종 저장해 주세요.`
+      );
     });
   };
 
