@@ -1478,9 +1478,8 @@ dialog[open] {
   <section id="sec2" hidden>
     <h2>03 학습활동 입력</h2>
     <div class="toolbarRow">
-      <button type="button" id="genRecsAI" class="sm">✨ AI 추천 학습활동 6종 생성 (기초 3 · 중간 3)</button>
       <button type="button" id="fillActivities" class="secondary sm">기본 학습활동 전체 적용</button>
-      <small>Gemini API로 성취기준별 쉬운(기초) 활동 3개와 중간 난이도 활동 3개를 맞춤 생성합니다. 추천 활동은 실제 수업에 맞게 수정하세요.</small>
+      <small>각 성취기준의 기초 3종 · 중간 3종 추천 활동을 선택하거나 실제 수업에 맞게 직접 입력하세요.</small>
     </div>
     <div id="activities"></div>
 
@@ -3865,10 +3864,6 @@ dialog[open] {
       const hdr = node('div', '', d);
       hdr.className = 'itemHeader';
       node('strong', x.t, hdr);
-      const recRefresh = node('button', x.recs ? '✓ AI 추천 6종 재생성' : '✨ AI 추천 6종 생성', hdr);
-      recRefresh.className = 'secondary sm';
-      recRefresh.type = 'button';
-      recRefresh.onclick = () => generateRecommendedActivities(x, false);
 
       const rec = node('select', '', d);
       rec.style.cssText = 'display:block;width:100%;margin:8px 0 10px 0';
@@ -5173,7 +5168,7 @@ ${JSON.stringify(existingList)}
   async function aiLock(fn) {
     if (aiBusy) return;
     aiBusy = true;
-    const lockIds = ['make', 'regenAll', 'genRecsAI', 'combine', 'refineAI', 'spellCheck', 'aiList', 'aiTest', 'aiVerifyBtn'];
+    const lockIds = ['make', 'regenAll', 'combine', 'refineAI', 'spellCheck', 'aiList', 'aiTest', 'aiVerifyBtn'];
     lockIds.forEach(id => { if ($(id)) $(id).disabled = true; });
     try {
       await fn();
@@ -5184,82 +5179,6 @@ ${JSON.stringify(existingList)}
       aiBusy = false;
       lockIds.forEach(id => { if ($(id)) $(id).disabled = false; });
     }
-  }
-
-  async function generateRecommendedActivities(targetItem = null, autoTrigger = false) {
-    const sel = targetItem ? [targetItem] : items.filter(x => x.on);
-    if (!sel.length) {
-      if (!autoTrigger) await showAlert('성취기준을 먼저 선택하세요.');
-      return;
-    }
-    if ($('aiMode').value !== 'ai' || !$('aiKey').value.trim()) {
-      if (!autoTrigger) {
-        await showAlert('AI 추천 학습활동 6종을 생성하려면 설정(⚙)에서 Gemini API 키를 입력하고 "Gemini AI" 모드를 선택하세요.\n(미입력 상태에서는 기본 제공되는 기초 3종 · 중간 3종 추천 활동을 사용할 수 있습니다.)');
-        openModal($('uiDialog'));
-      }
-      return;
-    }
-
-    let pending = targetItem ? [targetItem] : sel.filter(x => !Array.isArray(x.recs) || x.recs.length !== 6);
-    if (!pending.length) {
-      if (autoTrigger) return;
-      if (!(await showConfirm(`선택된 ${sel.length}개 성취기준의 AI 추천 학습활동 6종을 모두 새롭게 다시 생성할까요?`))) return;
-      sel.forEach(x => { delete x.recs; });
-      pending = sel;
-    }
-
-    const subj = $('subject').value.trim();
-    const schoolVal = $('school').value;
-    const clusterVal = schoolVal === '특성화고·마이스터고' ? ` (${$('cluster').value} 계열)` : '';
-
-    await aiLock(async () => {
-      try {
-        for (let i = 0; i < pending.length; i++) {
-          const x = pending[i];
-          const doneNow = sel.length - pending.length + i;
-          aiStatus(`AI 추천 학습활동 6종 생성 중 (${doneNow + 1}/${sel.length})`);
-          const prompt = `당신은 대한민국 ${schoolVal}${clusterVal} 「${subj}」 교과 수업 설계 전문가다.
-다음 성취기준을 수업에서 효과적으로 달성할 수 있는 구체적인 추천 학습활동 6가지를 구성하라.
-- 성취기준: ${x.t}
-
-[필수 구성 조건]
-1. easy (3개): 성취기준을 달성하기에 가장 쉽고 접근성 높은 **기초 난이도 학습활동** 3가지 (개념 정리, 생활 사례 찾기, 단계별 따라하기 실습 등 모든 학생이 부담 없이 성취할 수 있는 활동).
-2. mid (3개): 개념 적용·비교·토의·문제 해결·산출물 제작 중심의 **중간 난이도 학습활동** 3가지 (수행평가 및 교과세특 관찰 근거로 활용하기 좋은 활동).
-3. 각 활동은 한국어 한 문장("~하기" 종결, 25~65자 내외)으로 실제 수업에서 바로 실행 가능하게 구체적으로 작성하라.
-4. 반드시 아래 JSON 객체만 반환하라:
-{"easy":["기초활동1","기초활동2","기초활동3"],"mid":["중간활동1","중간활동2","중간활동3"]}`;
-
-          const raw = await gemini(prompt, true);
-          const parsed = JSON.parse(raw);
-          const easyArr = Array.isArray(parsed?.easy) ? parsed.easy.map(s => String(s || '').trim()).filter(Boolean).slice(0, 3) : [];
-          const midArr = Array.isArray(parsed?.mid) ? parsed.mid.map(s => String(s || '').trim()).filter(Boolean).slice(0, 3) : [];
-          if (easyArr.length < 3 || midArr.length < 3) {
-            throw Error('AI 추천 활동 응답이 기초 3개 · 중간 3개 형식이 아닙니다.');
-          }
-          x.recs = [
-            ...easyArr.map(text => ({ tier: '기초', text })),
-            ...midArr.map(text => ({ tier: '중간', text }))
-          ];
-        }
-        render();
-        aiStatus('AI 추천 학습활동 6종 생성 완료');
-        setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
-      } catch (e) {
-        render();
-        const doneCount = sel.filter(x => Array.isArray(x.recs) && x.recs.length === 6).length;
-        const remainCount = sel.length - doneCount;
-        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
-          throw e;
-        }
-        aiStatus(`추천 활동 생성 일시 중단 (${doneCount}/${sel.length}개 완료) · 다시 버튼을 눌러주세요.`);
-        if (!autoTrigger) {
-          const guide = doneCount > 0
-            ? `일시적인 응답 지연으로 AI 추천 학습활동 생성이 잠시 중단되었습니다.\n(현재 ${doneCount}/${sel.length}개 완료 · 남은 ${remainCount}개)\n\n다시 [✨ AI 추천 학습활동 6종 생성] 버튼을 눌러주세요.\n완료된 항목 이후부터 이어서 생성됩니다.`
-            : `일시적인 응답 지연으로 AI 추천 학습활동 생성이 잠시 중단되었습니다.\n\n다시 [✨ AI 추천 학습활동 6종 생성] 버튼을 눌러주세요.`;
-          await showAlert(guide);
-        }
-      }
-    });
   }
 
   async function aiDraft(x, different = false) {
@@ -5483,7 +5402,6 @@ ${JSON.stringify(existingList)}
       }
       if (idx === 2) {
         showStage(2, true);
-        generateRecommendedActivities(null, true);
         return;
       }
       if (idx === 3) {
@@ -5675,12 +5593,9 @@ ${JSON.stringify(existingList)}
       return;
     }
     showStage(2, true);
-    generateRecommendedActivities(null, true);
   };
 
   /* STEP 03 Events */
-  $('genRecsAI').onclick = () => generateRecommendedActivities(null, false);
-
   $('fillActivities').onclick = () => {
     items.filter(x => x.on).forEach(x => {
       if (!x.act.trim()) {
