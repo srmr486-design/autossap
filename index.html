@@ -720,15 +720,44 @@ a {
   margin: 0;
 }
 
-.tableWrap {
+.tableScrollHint {
+  font-size: 0.82em;
+  color: var(--muted);
+  margin: 0 0 6px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tableTopScroll {
   overflow-x: auto;
+  overflow-y: hidden;
+  height: 16px;
+  margin-bottom: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-sub);
+}
+
+.tableTopScroll > div {
+  height: 1px;
+}
+
+.tableWrap {
+  overflow: auto;
+  max-height: 70vh;
   border: 1px solid var(--line);
   border-radius: 12px;
+  background: var(--panel);
+  position: relative;
 }
 
 table {
-  width: 100%;
-  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
   background: var(--panel);
 }
 
@@ -738,6 +767,31 @@ th {
   font-weight: 700;
   font-size: 0.9em;
   white-space: nowrap;
+}
+
+thead tr:first-child th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+
+thead tr:nth-child(2) th {
+  position: sticky;
+  top: 41px;
+  z-index: 3;
+}
+
+.rankCol {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+thead .rankCol {
+  z-index: 6 !important;
+  background: var(--panel-sub);
 }
 
 td, th {
@@ -759,6 +813,7 @@ td textarea {
   white-space: nowrap;
   font-size: 0.88em;
   font-weight: 600;
+  min-width: 125px;
 }
 
 /* Matrix Sub-headers & Level Badges */
@@ -774,7 +829,10 @@ td textarea {
   text-align: center;
   font-size: 0.78em;
   padding: 6px 6px;
-  min-width: 48px;
+  min-width: 58px;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border-left: 1px solid var(--line);
   border-right: 1px solid var(--line);
   background: var(--panel-sub);
@@ -1564,13 +1622,20 @@ dialog[open] {
           <span class="flowArrow" aria-hidden="true">→</span>
           <button type="button" id="spellCheck" class="secondary sm flowStepBtn" title="3단계: 전체 학생 세특의 한글 맞춤법·띄어쓰기·문장부호를 일괄 검사하고 교정합니다">③ 맞춤법 검사</button>
           <span class="flowArrow" aria-hidden="true">→</span>
-          <button type="button" id="xlsxExport" class="secondary sm flowStepBtn" title="4단계: 최종 점검 후 나이스 입력용 엑셀 파일로 저장합니다">④ 엑셀 다운로드 (.xlsx)</button>
-          <button type="button" id="save" class="secondary sm" style="margin-left:6px;">브라우저 저장</button>
+          <button type="button" id="xlsxExport" class="sm flowStepBtn">④ 엑셀 다운로드 (.xlsx)</button>
+          <button type="button" id="save" class="secondary sm">브라우저에 저장</button>
         </div>
       </div>
     </div>
 
-    <div class="tableWrap">
+    <div id="tableScrollHint" class="tableScrollHint" hidden>
+      <span>↔ 성취기준 열이 많습니다. 상단·하단 가로 스크롤바를 움직여 오른쪽의 <strong>교과세특</strong>과 <strong>글자 / 바이트</strong>를 확인하세요.</span>
+    </div>
+    <div id="tableTopScroll" class="tableTopScroll" hidden aria-label="표 상단 가로 스크롤">
+      <div id="tableTopScrollInner"></div>
+    </div>
+
+    <div class="tableWrap" id="tableWrap">
       <table>
         <thead id="resultsHead"></thead>
         <tbody id="results"></tbody>
@@ -4477,13 +4542,13 @@ dialog[open] {
       );
     }
 
-    // 조합 전체 생성 (조합 수가 너무 크면 균등 분포 풀로 제한)
-    const allCombos = [];
+    // 조합 전체 생성 (조합 수가 매우 크면 앞쪽에 치우치지 않도록 전체 범위에서 균등 샘플링)
+    const rawCombos = [];
     const cur = [];
     function genCombos(start) {
-      if (allCombos.length >= 2500) return;
+      if (rawCombos.length >= 6000) return;
       if (cur.length === count) {
-        allCombos.push(cur.slice());
+        rawCombos.push(cur.slice());
         return;
       }
       const need = count - cur.length;
@@ -4491,10 +4556,50 @@ dialog[open] {
         cur.push(i);
         genCombos(i + 1);
         cur.pop();
-        if (allCombos.length >= 2500) return;
+        if (rawCombos.length >= 6000) return;
       }
     }
     genCombos(0);
+
+    const allCombos = rawCombos.length <= 2000
+      ? rawCombos
+      : Array.from({ length: 2000 }, (_, i) => rawCombos[Math.floor(i * rawCombos.length / 2000)]);
+
+    // 각 조합의 위치 분산(앞·중·뒤 균형 및 연속 뭉침 방지) 기본 비용 사전 계산
+    const midIndex = (total - 1) / 2;
+    const maxSpan = total - 1;
+    const spreadCosts = allCombos.map(combo => {
+      let adjCount = 0;
+      let runLen = 1;
+      let runPenalty = 0;
+      let sum = combo[0];
+      for (let k = 1; k < count; k++) {
+        sum += combo[k];
+        if (combo[k] === combo[k - 1] + 1) {
+          adjCount++;
+          runLen++;
+          if (runLen >= 3) runPenalty += (runLen - 2) * 35; // 3개 이상 연속 뭉침 강력 억제
+        } else {
+          runLen = 1;
+        }
+      }
+      const span = combo[count - 1] - combo[0];
+      const avg = sum / count;
+      const idealGap = (total - 1) / Math.max(1, count - 1);
+      let gapDev = 0;
+      for (let k = 1; k < count; k++) {
+        const gap = combo[k] - combo[k - 1];
+        gapDev += Math.abs(gap - idealGap);
+      }
+      // 앞쪽/뒤쪽 한쪽으로 몰리거나 연속 배치될수록 비용 증가
+      return (
+        (maxSpan - span) * 28 +
+        Math.abs(avg - midIndex) * 32 +
+        adjCount * 16 +
+        runPenalty +
+        gapDev * 6
+      );
+    });
 
     const globalCount = Array(total).fill(0);
     const tierCount = [Array(total).fill(0), Array(total).fill(0), Array(total).fill(0)];
@@ -4514,7 +4619,7 @@ dialog[open] {
         const combo = allCombos[cIdx];
         const key = combo.join(',');
 
-        // 1. 동일한 조합 자체의 반복 강력 억제 (8개 중 4개 등의 보수 2-사이클 완전 방지)
+        // 1. 동일한 조합 자체의 반복 강력 억제
         const sGlobal = subsetGlobalCount.get(key) || 0;
         const sTier = subsetTierCount[tier].get(key) || 0;
         const sDist = r - (subsetLastUsed.get(key) ?? -100);
@@ -4523,7 +4628,7 @@ dialog[open] {
           cost += Math.round(20000 / Math.max(1, sDist));
         }
 
-        // 2. 직전 1~4순위 학생들과의 겹침(교집합) 분산 (이차 패널티로 완전 중복·교대 반복 동시 억제)
+        // 2. 직전 1~4순위 학생들과의 겹침(교집합) 분산
         const overlapWeights = [55, 40, 22, 10];
         for (let back = 0; back < recentSets.length; back++) {
           const prevSet = recentSets[recentSets.length - 1 - back];
@@ -4531,12 +4636,11 @@ dialog[open] {
           for (let k = 0; k < count; k++) {
             if (prevSet.has(combo[k])) ov++;
           }
-          // 1칸 전과의 완전 중복은 추가 억제하되, 8개 중 4개에서 2개 교집합을 자연스럽게 허용해 보수 교대 차단
           cost += ov * ov * (overlapWeights[back] || 8);
           if (back === 0 && ov === count) cost += 50000;
         }
 
-        // 3. 성취기준별 전체·등급권 누적 횟수 균형 (이차 패널티로 편중 방지)
+        // 3. 성취기준별 전체·등급권 누적 횟수 균형
         let itemBalanceCost = 0;
         let recencyCost = 0;
         for (let k = 0; k < count; k++) {
@@ -4550,8 +4654,11 @@ dialog[open] {
         }
         cost += itemBalanceCost + recencyCost;
 
-        // 4. 동점 조합 간 다양한 순서 분산을 위한 결정적 미세 분산값
-        cost += (((cIdx * 17 + r * 31 + tier * 13) % 97) * 0.01);
+        // 4. 한 학생 내 앞·중·뒤 위치 균등 분산 (연속 뭉침 방지)
+        cost += spreadCosts[cIdx];
+
+        // 5. 동점 조합 간 다양한 순서 분산을 위한 결정적 미세 분산값
+        cost += ((((cIdx + 7) * 17 + (r + 3) * 31 + tier * 13) % 97) * 0.01);
 
         if (cost < bestCost) {
           bestCost = cost;
@@ -4706,7 +4813,9 @@ dialog[open] {
 
     const tr1 = node('tr', '', head);
     const thRank = node('th', '순위', tr1);
+    thRank.className = 'rankCol';
     thRank.style.width = '56px';
+    thRank.style.minWidth = '56px';
     thRank.style.textAlign = 'center';
 
     if (cols.length > 0) {
@@ -4717,11 +4826,13 @@ dialog[open] {
 
       const thText = node('th', '교과세특 (직접 수정 가능)', tr1);
       thText.rowSpan = 2;
-      thText.style.minWidth = '340px';
+      thText.style.minWidth = '380px';
+      thText.style.width = '420px';
 
       const thByte = node('th', '글자 / 바이트', tr1);
       thByte.rowSpan = 2;
-      thByte.style.width = '120px';
+      thByte.style.minWidth = '125px';
+      thByte.style.width = '125px';
 
       const tr2 = node('tr', '', head);
       cols.forEach(c => {
@@ -4732,14 +4843,17 @@ dialog[open] {
     } else {
       const thComb = node('th', '반영 조합', tr1);
       thComb.style.width = '135px';
-      node('th', '교과세특 (직접 수정 가능)', tr1);
+      const thText = node('th', '교과세특 (직접 수정 가능)', tr1);
+      thText.style.minWidth = '380px';
       const thByte = node('th', '글자 / 바이트', tr1);
+      thByte.style.minWidth = '125px';
       thByte.style.width = '125px';
     }
 
     rows.forEach(x => {
       const tr = node('tr', '', b);
       const tdRank = node('td', x.rank, tr);
+      tdRank.className = 'rankCol';
       tdRank.style.textAlign = 'center';
       tdRank.style.fontWeight = '700';
 
@@ -4780,33 +4894,80 @@ dialog[open] {
       update();
     });
     summary();
+    requestAnimationFrame(syncTableTopScroll);
   }
 
+  let scrollSyncing = false;
+  function syncTableTopScroll() {
+    const wrap = $('tableWrap');
+    const topBar = $('tableTopScroll');
+    const topInner = $('tableTopScrollInner');
+    const hint = $('tableScrollHint');
+    if (!wrap || !topBar || !topInner) return;
+    const needScroll = wrap.scrollWidth > wrap.clientWidth + 4;
+    topBar.hidden = !needScroll;
+    if (hint) hint.hidden = !needScroll;
+    if (needScroll) {
+      topInner.style.width = wrap.scrollWidth + 'px';
+      topBar.scrollLeft = wrap.scrollLeft;
+    }
+  }
+
+  $('tableTopScroll')?.addEventListener('scroll', () => {
+    if (scrollSyncing) return;
+    scrollSyncing = true;
+    $('tableWrap').scrollLeft = $('tableTopScroll').scrollLeft;
+    scrollSyncing = false;
+  });
+
+  $('tableWrap')?.addEventListener('scroll', () => {
+    if (scrollSyncing) return;
+    scrollSyncing = true;
+    $('tableTopScroll').scrollLeft = $('tableWrap').scrollLeft;
+    scrollSyncing = false;
+  });
+
+  window.addEventListener('resize', () => {
+    if (stage === 4) syncTableTopScroll();
+  });
+
   function summary() {
-    const bo = rows.filter(x => bytes(x.text) > 1500).length;
-    const warnCnt = rows.filter(x => {
+    if (!rows.length) {
+      $('summary').textContent = '';
+      return;
+    }
+    const over = rows.filter(x => bytes(x.text) > 1500).length;
+    const warn = rows.filter(x => {
       const l = lintSetuk(x.text);
       return l.bans.length > 0 || l.vagues.length > 0;
     }).length;
-    $('summary').textContent = `${rows.length}명 생성 · 1500바이트 초과 ${bo}명 · 기재요령 점검 주의 ${warnCnt}명`;
+    const avgB = Math.round(rows.reduce((acc, x) => acc + bytes(x.text), 0) / rows.length);
+    const parts = [`총 ${rows.length}명`, `평균 ${avgB}B`];
+    parts.push(over ? `1500B 초과 ${over}명` : '전원 1500B 이내');
+    parts.push(warn ? `기재요령 주의 ${warn}명` : '기재요령 이상 없음');
+    $('summary').textContent = parts.join(' · ');
   }
 
-  /* XLSX Import & Export (Pure Client-Side ZIP/XML Builder & Parser) */
-  function readStandardsFromRows(data) {
-    const nonEmpty = data.filter(r => r.some(val => String(val || '').trim()));
-    if (!nonEmpty.length || nonEmpty[0].length < 2 || nonEmpty[0][0].trim() !== '성취기준 코드' || nonEmpty[0][1].trim() !== '성취기준 내용') {
-      throw Error('다운로드한 양식의 첫 행(성취기준 코드, 성취기준 내용)을 유지하세요.');
-    }
+  function readStandardsFromRows(sheetData) {
+    const result = [];
     const seen = new Set();
-    const result = nonEmpty.slice(1).map((r, i) => {
-      const colA = (r[0] || '').trim();
-      const colB = (r[1] || '').trim();
-      if (!colA || !colB) throw Error(`${i + 2}번째 데이터 행의 코드와 내용을 확인하세요.`);
-      const code = colA.replace(/^\[|\]$/g, '');
-      if (!code || seen.has(code)) throw Error('비어 있거나 중복된 코드: ' + code);
-      seen.add(code);
-      return `[${code}] ${colB.replace(/\s+/g, ' ')}`;
-    });
+    for (let i = 0; i < sheetData.length; i++) {
+      const code = String(sheetData[i]?.[0] || '').trim();
+      const content = String(sheetData[i]?.[1] || '').trim();
+      if (!code && !content) continue;
+      if (i === 0 && (/코드|번호|code/i.test(code) || /성취기준|내용|원문/i.test(content))) continue;
+      let line = '';
+      if (code && content) {
+        const cleanCode = code.replace(/^\[|\]$/g, '').trim();
+        line = `[${cleanCode}] ${content.replace(/^\[[^\]]+\]\s*/, '').trim()}`;
+      } else {
+        line = (code || content).replace(/\s+/g, ' ').trim();
+      }
+      if (line && !seen.has(line)) {
+        seen.add(line);
+        result.push(line);
+      }
+    }
     if (!result.length) throw Error('성취기준을 한 개 이상 입력하세요.');
     return result;
   }
