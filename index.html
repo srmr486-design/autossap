@@ -1066,6 +1066,70 @@ dialog[open] {
   width: 100%;
   margin-bottom: 6px;
 }
+.welcomeApiGuide {
+  margin-top: 8px;
+  padding: 9px 12px;
+  background: var(--panel);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  font-size: 0.84em;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.welcomeApiGuide strong {
+  color: var(--heading);
+  display: block;
+  margin-bottom: 4px;
+}
+.welcomeApiGuide ol {
+  margin: 0;
+  padding-left: 18px;
+}
+.welcomeApiGuide li {
+  margin: 2px 0;
+}
+
+/* STEP 05 Finish Workflow Bar */
+.finishFlowWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+}
+.finishFlowHint {
+  font-size: 0.8em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.finishFlow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.flowArrow {
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.9em;
+  user-select: none;
+}
+.flowStepBtn.nextFocus {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(23, 100, 160, 0.2);
+}
+.flowStepBtn.nextFocus:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.flowStepBtn.done {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+.flowStepBtn.done:hover:not(:disabled) {
+  background: #bbf7d0;
+}
 .aiVerifyStatus {
   display: inline-block;
   margin-left: 6px;
@@ -1227,7 +1291,15 @@ dialog[open] {
   <div class="welcomeApiBox">
     <label for="welcomeApiKey">🔑 Gemini API 키 입력 (선택)</label>
     <input id="welcomeApiKey" type="password" autocomplete="off" placeholder="Gemini API 키를 입력하세요 (미입력 시 추후 설정 또는 오프라인 모드 이용)">
-    <small>API 키를 입력하면 과목 선택 시 성취기준 자동 교차검증·보완과 AI 진술문 생성이 바로 활성화됩니다. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">API 키 발급</a></small>
+    <small>API 키를 입력하면 과목 선택 시 성취기준 자동 교차검증·보완과 AI 진술문 생성이 바로 활성화됩니다.</small>
+    <div class="welcomeApiGuide">
+      <strong>📌 Gemini API 키 1분 무료 발급 방법</strong>
+      <ol>
+        <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio API 키 페이지</a>에 접속해 구글 계정으로 로그인합니다.</li>
+        <li>화면의 <b>[API 키 만들기 (Create API key)]</b> 버튼을 클릭합니다.</li>
+        <li>생성된 API 키를 <b>복사</b>하여 위 입력란에 붙여넣고 아래 [확인]을 누르세요.</li>
+      </ol>
+    </div>
   </div>
 
   <div class="welcomeWarn">
@@ -1293,7 +1365,7 @@ dialog[open] {
         </select>
       </div>
       <div class="fieldGroup">
-        <label for="subject">과목 </label>
+        <label for="subject">과목</label>
         <div class="comboWrap" id="subjectComboWrap">
           <input id="subject" value="정보" autocomplete="off" placeholder="과목 선택 또는 직접 입력">
           <button type="button" class="comboToggle" id="subjectToggle" aria-label="과목 목록 열기" title="전체 과목 목록 열기">▼</button>
@@ -1471,11 +1543,16 @@ dialog[open] {
         </label>
         <p id="summary" style="margin-top:6px;"></p>
       </div>
-      <div class="toolbarRow" style="margin:0;">
-        <button type="button" id="reDiversify" class="secondary sm" title="중복되는 문장 표현과 서술어를 즉시 변형합니다">표현 재변형 (중복 회피)</button>
-        <button type="button" id="refineAI" class="secondary sm" title="Gemini AI를 이용해 학생별 중복 문맥을 자연스럽게 다듬습니다">AI 문장 다듬기 (중복 회피)</button>
-        <button type="button" id="xlsxExport" class="sm">엑셀 다운로드 (.xlsx)</button>
-        <button type="button" id="save" class="secondary sm">브라우저에 작업 저장</button>
+      <div class="finishFlowWrap">
+        <span class="finishFlowHint" id="finishFlowHint">권장 마무리 순서: ① 표현 재변형 → ② AI 문장 다듬기 → ③ 엑셀 다운로드</span>
+        <div class="finishFlow">
+          <button type="button" id="reDiversify" class="secondary sm flowStepBtn nextFocus" title="1단계: 중복되는 문장 표현과 서술어를 즉시 변형합니다">① 표현 재변형</button>
+          <span class="flowArrow" aria-hidden="true">→</span>
+          <button type="button" id="refineAI" class="secondary sm flowStepBtn" title="2단계: Gemini AI를 이용해 학생별 중복 문맥을 자연스럽게 다듬습니다">② AI 문장 다듬기</button>
+          <span class="flowArrow" aria-hidden="true">→</span>
+          <button type="button" id="xlsxExport" class="secondary sm flowStepBtn" title="3단계: 최종 점검 후 나이스 입력용 엑셀 파일로 저장합니다">③ 엑셀 다운로드 (.xlsx)</button>
+          <button type="button" id="save" class="secondary sm" style="margin-left:6px;">브라우저 저장</button>
+        </div>
       </div>
     </div>
 
@@ -1517,7 +1594,38 @@ dialog[open] {
   let stage = 0;
   let aiBusy = false;
   let verifyBusy = false;
+  let finishStepState = { diversified: false, refined: false };
   const verifiedKeys = new Set();
+
+  function updateFinishFlowUI() {
+    const b1 = $('reDiversify');
+    const b2 = $('refineAI');
+    const b3 = $('xlsxExport');
+    const hint = $('finishFlowHint');
+    if (!b1 || !b2 || !b3) return;
+
+    b1.classList.remove('nextFocus', 'done');
+    b2.classList.remove('nextFocus', 'done');
+    b3.classList.remove('nextFocus', 'done');
+
+    b1.textContent = finishStepState.diversified ? '✓ ① 표현 재변형 완료' : '① 표현 재변형';
+    b2.textContent = finishStepState.refined ? '✓ ② AI 문장 다듬기 완료' : '② AI 문장 다듬기';
+    b3.textContent = '③ 엑셀 다운로드 (.xlsx)';
+
+    if (!finishStepState.diversified) {
+      b1.classList.add('nextFocus');
+      if (hint) hint.textContent = '권장 마무리 순서: 먼저 [① 표현 재변형]으로 중복 서술어를 분산하세요.';
+    } else if (!finishStepState.refined) {
+      b1.classList.add('done');
+      b2.classList.add('nextFocus');
+      if (hint) hint.textContent = '다음 단계: [② AI 문장 다듬기]로 학생별 문맥을 자연스럽게 윤문하세요.';
+    } else {
+      b1.classList.add('done');
+      b2.classList.add('done');
+      b3.classList.add('nextFocus');
+      if (hint) hint.textContent = '마무리 완료! 내용을 확인한 뒤 [③ 엑셀 다운로드 (.xlsx)]를 눌러 저장하세요.';
+    }
+  }
 
   function node(tag, text = '', parent = null) {
     const el = document.createElement(tag);
@@ -3856,35 +3964,32 @@ dialog[open] {
       [
         `학기 중 진행된 ${actRef} 등 일련의 수행평가에서 피드백을 즉시 반영해 논리적 근거와 표현의 정밀도를 단계적으로 높이는 성장을 보임.`,
         `수업 중 제시된 개념을 서로 다른 단원의 학습 내용과 연계해 재해석하고, 검증 기준을 스스로 수립해 산출물의 신뢰도를 확보함.`,
-        `모둠 협의와 질의응답 과정에서 동료의 관점을 경청해 핵심 쟁점을 정리하고, 대안별 장단점을 근거로 비교하며 합리적 결론을 도출함.`,
-        `탐구 과정에서 드러난 한계와 오차 원인을 기록으로 남겨 후속 활동의 개선 자료로 활용하는 등 자기 주도적 학습 태도를 꾸준히 유지함.`
+        `탐구 과정에서 발견한 한계점을 별도로 기록하고 후속 활동에서 대안을 검증하며, 교과 개념의 적용 범위를 주도적으로 확장함.`
       ],
       [
-        `학기 중 수행한 ${actRef} 과정에서 교과 핵심 개념을 과제 조건에 맞게 적용하고, 중간 점검 피드백을 반영해 산출물의 완성도를 높임.`,
-        `학습 과정에서 발견한 오류나 미흡한 설명을 스스로 점검하여 수정하고, 자료와 결과의 일관성을 확인하며 과제를 성실히 마무리함.`,
-        `모둠 활동에서 맡은 역할을 책임감 있게 수행하고 동료와 의견을 조율하여 공동 결과물의 구성과 전달력을 개선하는 데 기여함.`,
-        `수업 내용을 자신의 언어로 정리하고 수행 과정에서의 배움과 보완점을 기록하며 교과 이해도를 점진적으로 확장해 나감.`
+        `학기 중 진행된 ${actRef} 등 수업 과제에서 교사와 동료의 피드백을 충실히 반영해 설명의 명확성과 결과물의 완성도를 높임.`,
+        `학습한 핵심 개념을 과제 요구 사항과 대조해 점검하며, 수행 과정에서 발견한 오류를 스스로 수정해 나가는 성장을 보임.`,
+        `단계별 수행 절차를 차분히 확인하고 미흡한 근거를 보완하여 교과 성취기준에 부합하는 산출물을 안정적으로 완성함.`
       ],
       [
-        `학기 초반에는 ${actRef}의 절차를 적용하는 데 어려움을 보였으나, 단계별 안내와 교사의 피드백을 꾸준히 반영하며 수행 완성도를 높임.`,
-        `과제 수행 중 막히는 부분을 질문하고 예시 자료와 자신의 결과물을 대조해 오류를 수정하면서 기본 개념에 대한 이해를 다져 나감.`,
-        `모둠 활동과 실습 과정에서 제시된 점검 기준을 하나씩 확인하며 맡은 과제를 끝까지 완수하려는 꾸준한 태도와 점진적인 변화를 보임.`,
-        `수행 결과를 되돌아보며 부족했던 부분을 보충 정리하는 습관을 기르고, 학습 과정에서의 작은 성취를 바탕으로 교과에 대한 자신감을 키움.`
+        `초기에는 ${actRef} 등 과제의 절차를 적용하는 데 다소 어려움을 보였으나, 단계별 확인과 교사의 피드백을 반영해 기본 산출물을 완성함.`,
+        `수행 과정에서 막히는 부분을 질문하고 예시 자료와 대조하며 수정하는 과정을 거쳐 점차 스스로 과제를 마무리하는 변화를 보임.`,
+        `교과 개념의 기초 요소를 빠뜨리지 않고 결과물에 반영하려 노력하며, 중간 점검을 통해 부족한 부분을 꾸준히 보완함.`
       ]
     ];
 
     const pool = closingPools[tierGroup] || closingPools[1];
     for (let k = 0; k < pool.length && bytes(out) < targetFloor; k++) {
-      const sentence = pool[(r + k) % pool.length];
-      const next = out + ' ' + sentence;
+      const add = pool[(r + k) % pool.length];
+      const next = out + ' ' + add;
       if (bytes(next) <= maxB) {
         out = next;
       } else {
         const remain = maxB - bytes(out) - 1;
-        if (remain >= 65) {
-          const trimmed = trimToByteLimit(sentence, remain);
-          if (bytes(out + ' ' + trimmed) <= maxB) {
-            out = out + ' ' + trimmed;
+        if (remain >= 70) {
+          const shortAdd = trimToByteLimit(add, remain);
+          if (bytes(out + ' ' + shortAdd) <= maxB) {
+            out = out + ' ' + shortAdd;
           }
         }
         break;
@@ -3893,29 +3998,66 @@ dialog[open] {
     return trimToByteLimit(out, maxB);
   }
 
-  function pickSubset(list, r, maxCount = 4) {
+  function buildBalancedSubsets(list, studentCount, q, maxCount = 4) {
     const total = list.length;
     const count = Math.min(total, maxCount);
-    if (total <= count) return list.map((item, idx) => ({ item, origIdx: idx }));
-    const start = (r * 3) % total;
-    let step = 1 + (r % 3);
-    while (total % step === 0 && step < total) step++;
-    const picked = [];
-    const used = new Set();
-    let cur = start;
-    while (picked.length < count) {
-      if (!used.has(cur)) {
-        used.add(cur);
-        picked.push({ item: list[cur], origIdx: cur });
-      }
-      cur = (cur + step) % total;
-      if (used.has(cur) && picked.length < count) {
-        for (let k = 0; k < total; k++) {
-          if (!used.has(k)) { cur = k; break; }
-        }
-      }
+    if (total <= count) {
+      return Array.from({ length: studentCount }, () =>
+        list.map((item, idx) => ({ item, origIdx: idx }))
+      );
     }
-    return picked;
+
+    const globalCount = Array(total).fill(0);
+    const tierCount = [Array(total).fill(0), Array(total).fill(0), Array(total).fill(0)];
+    const lastUsed = Array(total).fill(-100);
+    const recentPicks = []; // 직전 학생들의 선택 인덱스 Set 기록
+    const assignments = [];
+
+    for (let r = 0; r < studentCount; r++) {
+      const tier = r < q[0] ? 0 : r < q[0] + q[1] ? 1 : 2;
+      const scored = [];
+      for (let i = 0; i < total; i++) {
+        const dist = r - lastUsed[i];
+        // 비슷한 등수(직전 1~3명)에서 같은 성취기준이 연속 선택되지 않도록 강한 거리 패널티 부여
+        let recencyPenalty = 0;
+        if (dist === 1) recencyPenalty = 10000;
+        else if (dist === 2) recencyPenalty = 2500;
+        else if (dist === 3) recencyPenalty = 600;
+        else if (dist === 4) recencyPenalty = 150;
+
+        // 같은 등급권(상/중/하) 내 균등 배분 + 전체 균등 배분
+        const tierPenalty = tierCount[tier][i] * 120;
+        const globalPenalty = globalCount[i] * 35;
+
+        // 최근 2명과 겹치는 정도를 미세하게 추가 분산
+        let overlapPenalty = 0;
+        if (recentPicks.length >= 1 && recentPicks[recentPicks.length - 1].has(i)) overlapPenalty += 500;
+        if (recentPicks.length >= 2 && recentPicks[recentPicks.length - 2].has(i)) overlapPenalty += 120;
+
+        // 동일 점수일 때 앞쪽 번호에만 몰리지 않도록 학생 순위별 회전 타이브레이커 적용
+        const tieBreaker = ((i * 7 + r * 11 + tier * 3) % total) * 0.01;
+
+        scored.push({
+          idx: i,
+          cost: recencyPenalty + tierPenalty + globalPenalty + overlapPenalty + tieBreaker
+        });
+      }
+
+      scored.sort((a, b) => a.cost - b.cost);
+      const chosenIdx = scored.slice(0, count).map(x => x.idx).sort((a, b) => a - b);
+
+      const chosenSet = new Set(chosenIdx);
+      for (const idx of chosenIdx) {
+        globalCount[idx]++;
+        tierCount[tier][idx]++;
+        lastUsed[idx] = r;
+      }
+      recentPicks.push(chosenSet);
+      if (recentPicks.length > 3) recentPicks.shift();
+
+      assignments.push(chosenIdx.map(origIdx => ({ item: list[origIdx], origIdx })));
+    }
+    return assignments;
   }
 
   function diversifySentence(sentence, r, j, usedSentences) {
@@ -3965,9 +4107,11 @@ dialog[open] {
     const targetPerStudent = perStudentCount();
     const usedSentences = new Set();
     activeCriteria = s.map(x => ({ t: x.t, short: shortCriterionCode(x.t) }));
+    const totalStudents = Number($('n').value);
+    const allSubsets = buildBalancedSubsets(s, totalStudents, q, targetPerStudent);
 
-    rows = Array.from({ length: Number($('n').value) }, (_, r) => {
-      const chosen = pickSubset(s, r, targetPerStudent);
+    rows = Array.from({ length: totalStudents }, (_, r) => {
+      const chosen = allSubsets[r];
       const p = pattern(r, q, chosen.length);
       const selectedParts = [];
       const selectedLevels = [];
@@ -4010,6 +4154,8 @@ dialog[open] {
         text: finalText
       };
     });
+    finishStepState = { diversified: false, refined: false };
+    updateFinishFlowUI();
     renderRows();
     return true;
   }
@@ -4704,6 +4850,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     subjectOptions(false);
     $('filter').value = typeof d.filter === 'string' ? d.filter : '';
     $('custom').value = typeof d.customDraft === 'string' ? d.customDraft : '';
+    ratioTouched = [];
     counts();
     render();
     renderRows();
@@ -4719,8 +4866,55 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
   }
 
   /* Event Bindings */
-  ['n', 'a', 'b', 'c'].forEach(k => {
+  let ratioTouched = [];
+  const ratioKeys = ['a', 'b', 'c'];
+
+  function autoFillRemainingRatio(changedKey) {
+    const valStr = $(changedKey).value.trim();
+    if (valStr !== '') {
+      ratioTouched = ratioTouched.filter(k => k !== changedKey);
+      ratioTouched.push(changedKey);
+      if (ratioTouched.length > 2) ratioTouched.shift();
+    } else {
+      ratioTouched = ratioTouched.filter(k => k !== changedKey);
+      return;
+    }
+
+    const emptyKeys = ratioKeys.filter(k => $(k).value.trim() === '');
+    let targetKey = null;
+    let sourceKeys = null;
+
+    if (emptyKeys.length === 1) {
+      targetKey = emptyKeys[0];
+      sourceKeys = ratioKeys.filter(k => k !== targetKey);
+    } else if (ratioTouched.length === 2) {
+      targetKey = ratioKeys.find(k => !ratioTouched.includes(k));
+      sourceKeys = ratioTouched;
+    }
+
+    if (targetKey && sourceKeys) {
+      const v1 = Number($(sourceKeys[0]).value);
+      const v2 = Number($(sourceKeys[1]).value);
+      if (
+        $(sourceKeys[0]).value.trim() !== '' &&
+        $(sourceKeys[1]).value.trim() !== '' &&
+        Number.isFinite(v1) && Number.isFinite(v2) &&
+        v1 >= 0 && v2 >= 0 && v1 + v2 <= 100
+      ) {
+        const rem = Math.round((100 - v1 - v2) * 100) / 100;
+        $(targetKey).value = String(rem);
+      }
+    }
+  }
+
+  $('n').oninput = () => {
+    counts();
+    invalidate(0);
+  };
+
+  ratioKeys.forEach(k => {
     $(k).oninput = () => {
+      autoFillRemainingRatio(k);
       counts();
       invalidate(0);
     };
@@ -4913,8 +5107,10 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       });
       row.text = trimToByteLimit(variedSubs.join(' '), maxB);
     });
+    finishStepState.diversified = true;
+    updateFinishFlowUI();
     renderRows();
-    await showAlert(`총 ${variedCount}개 문장의 표현을 새롭게 변형하여 중복을 피했습니다.`);
+    await showAlert(`① 표현 재변형 완료: 총 ${variedCount}개 문장의 표현을 새롭게 변형했습니다.\n다음 단계인 [② AI 문장 다듬기]를 진행해 보세요.`);
   };
 
   $('refineAI').onclick = async () => {
@@ -4925,6 +5121,8 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
         const sents = row.text.split(/(?<=[.!?])\s+/).filter(Boolean);
         row.text = sents.map((st, j) => diversifySentence(st, r + 1, j, used)).join(' ');
       });
+      finishStepState.refined = true;
+      updateFinishFlowUI();
       renderRows();
       await showAlert('오프라인 어휘 다양화 규칙으로 중복 표현을 다듬었습니다.\n(AI 문맥 다듬기를 원하시면 설정에서 Gemini API 키를 입력하세요.)');
       return;
@@ -4955,6 +5153,8 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
           });
         }
       }
+      finishStepState.refined = true;
+      updateFinishFlowUI();
       renderRows();
       aiStatus('AI 문장 다듬기 완료');
       setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
@@ -5211,6 +5411,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
     $('a').value = '20';
     $('b').value = '60';
     $('c').value = '20';
+    ratioTouched = [];
     $('limit').value = '1500';
     $('filter').value = '';
     $('custom').value = '';
@@ -5241,6 +5442,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
   reset();
   counts();
   updateModeBadge();
+  updateFinishFlowUI();
   showStage(0);
   openModal($('welcomeDialog'));
 })();
