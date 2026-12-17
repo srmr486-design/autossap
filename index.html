@@ -131,6 +131,15 @@ h2 {
   gap: 8px;
 }
 
+.secHeaderRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.secHeaderRow button {
+  font-size: 0.72em;
+  margin: 0;
+}
+
 h3 {
   font-size: 1.05em;
   font-weight: 700;
@@ -1488,7 +1497,10 @@ dialog[open] {
 
   <!-- STEP 04 -->
   <section id="sec3" hidden>
-    <h2>04 성취기준별 진술문</h2>
+    <h2 class="secHeaderRow">
+      <span>04 성취기준별 진술문</span>
+      <button type="button" id="regenAll" class="secondary sm">전체 다른 역량 조합 생성</button>
+    </h2>
     <div class="noticeBox warnBox">
       <p class="warn" id="stmtBudgetNotice" style="margin:0;">2026 교과세특 기재요령 기반 후보 진술문입니다 (성취기준당 약 125자 · 374바이트 이내 권장). 단순 활동 나열이나 추상적 평가 대신 <strong>관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장</strong>이 드러나도록 작성되며, 관찰하지 않은 행동은 반드시 삭제·수정하세요.</p>
       <div class="guidelinePills">
@@ -4118,13 +4130,13 @@ dialog[open] {
     return g === 0 ? [...Array(m - k).fill(0), ...Array(k).fill(1)] : [...Array(k).fill(1), ...Array(m - k).fill(2)];
   }
 
-  async function combineStatements() {
+  async function combineStatements(skipConfirm = false) {
     const q = counts(), s = items.filter(x => x.on);
     if (!q || !s.length || s.some(x => x.s.length !== 6 || x.s.some(v => !v.trim()))) {
       await showAlert('설정 및 진술문을 확인하세요.');
       return false;
     }
-    if (rows.length && !(await showConfirm('기존 학생별 기록을 다시 생성할까요?'))) return true;
+    if (!skipConfirm && rows.length && !(await showConfirm('기존 학생별 기록을 다시 생성할까요?'))) return true;
     const maxB = limit();
     const targetPerStudent = perStudentCount();
     const usedSentences = new Set();
@@ -4173,7 +4185,9 @@ dialog[open] {
         rank: r + 1,
         p: selectedLevels.join('·'),
         matrix,
-        text: finalText
+        text: finalText,
+        refined: false,
+        spellChecked: false
       };
     });
     finishStepState = { diversified: false, refined: false, spellChecked: false };
@@ -4728,7 +4742,7 @@ ${JSON.stringify(existingList)}
   async function aiLock(fn) {
     if (aiBusy) return;
     aiBusy = true;
-    const lockIds = ['make', 'combine', 'refineAI', 'spellCheck', 'aiList', 'aiTest', 'aiVerifyBtn'];
+    const lockIds = ['make', 'regenAll', 'combine', 'refineAI', 'spellCheck', 'aiList', 'aiTest', 'aiVerifyBtn'];
     lockIds.forEach(id => { if ($(id)) $(id).disabled = true; });
     try {
       await fn();
@@ -4835,6 +4849,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       try {
         aiStatus('다른 평가 관점 생성 중…');
         Object.assign(x, await aiDraft(x, true));
+        x._regenPending = false;
         invalidate(3);
         render();
         aiStatus('재생성 완료');
@@ -4845,6 +4860,51 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
         }
         aiStatus('생성 일시 중단 · 다시 생성 버튼을 눌러주세요.');
         await showAlert('일시적인 응답 지연으로 재생성이 잠시 중단되었습니다.\n\n다시 [다른 역량 조합 생성] 버튼을 눌러주세요.');
+      }
+    });
+  }
+
+  async function regenerateAllAI() {
+    const sel = items.filter(x => x.on);
+    if (!sel.length) {
+      return showAlert('선택된 성취기준이 없습니다.');
+    }
+    if ($('aiMode').value === 'ai' && !$('aiKey').value.trim()) {
+      await showAlert('Gemini AI 모드에서는 API 키가 필요합니다. 설정 창에서 키를 입력하거나 생성 방식을 "오프라인 규칙"으로 변경하세요.');
+      openModal($('uiDialog'));
+      return;
+    }
+    let pending = sel.filter(x => x._regenPending);
+    if (!pending.length) {
+      if (!(await showConfirm(`선택된 ${sel.length}개 성취기준의 진술문을 모두 다른 역량 조합으로 다시 생성할까요?`))) return;
+      sel.forEach(x => { x._regenPending = true; });
+      pending = sel;
+    }
+    await aiLock(async () => {
+      try {
+        for (let i = 0; i < pending.length; i++) {
+          const doneNow = sel.length - pending.length + i;
+          aiStatus(`전체 다른 역량 조합 생성 중 ${doneNow + 1}/${sel.length}`);
+          const x = pending[i];
+          Object.assign(x, await aiDraft(x, true));
+          x._regenPending = false;
+          invalidate(3);
+        }
+        render();
+        aiStatus('전체 다른 역량 조합 생성 완료');
+        setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
+      } catch (e) {
+        render();
+        const doneCount = sel.filter(x => !x._regenPending).length;
+        const remainCount = sel.length - doneCount;
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
+          throw e;
+        }
+        aiStatus(`전체 재생성 일시 중단 (${doneCount}/${sel.length}개 완료) · 다시 버튼을 눌러주세요.`);
+        const guide = doneCount > 0
+          ? `일시적인 응답 지연으로 전체 재생성이 잠시 중단되었습니다.\n(현재 ${doneCount}/${sel.length}개 완료 · 남은 ${remainCount}개)\n\n다시 [전체 다른 역량 조합 생성] 버튼을 눌러주세요.\n완료된 항목 이후부터 이어서 생성됩니다.`
+          : `일시적인 응답 지연으로 전체 재생성이 잠시 중단되었습니다.\n\n다시 [전체 다른 역량 조합 생성] 버튼을 눌러주세요.`;
+        await showAlert(guide);
       }
     });
   }
@@ -5048,13 +5108,10 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
   };
 
   $('make').onclick = () => generateAI();
+  $('regenAll').onclick = () => regenerateAllAI();
 
   $('combine').onclick = async () => {
-    if (rows.length) {
-      showStage(4, true);
-      return;
-    }
-    if (await combineStatements()) showStage(4, true);
+    if (await combineStatements(true)) showStage(4, true);
   };
 
   document.querySelectorAll('[data-prev]').forEach(btn => {
@@ -5152,8 +5209,12 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
         return varied;
       });
       row.text = trimToByteLimit(variedSubs.join(' '), maxB);
+      row.refined = false;
+      row.spellChecked = false;
     });
     finishStepState.diversified = true;
+    finishStepState.refined = false;
+    finishStepState.spellChecked = false;
     updateFinishFlowUI();
     renderRows();
     await showAlert(`① 표현 재변형 완료: 총 ${variedCount}개 문장의 표현을 새롭게 변형했습니다.\n다음 단계인 [② AI 문장 다듬기]를 진행해 보세요.`);
@@ -5166,6 +5227,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       rows.forEach((row, r) => {
         const sents = row.text.split(/(?<=[.!?])\s+/).filter(Boolean);
         row.text = sents.map((st, j) => diversifySentence(st, r + 1, j, used)).join(' ');
+        row.refined = true;
       });
       finishStepState.refined = true;
       updateFinishFlowUI();
@@ -5173,13 +5235,25 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       await showAlert('오프라인 어휘 다양화 규칙으로 중복 표현을 다듬었습니다.\n(AI 문맥 다듬기를 원하시면 설정에서 Gemini API 키를 입력하세요.)');
       return;
     }
-    if (!(await showConfirm(`총 ${rows.length}명의 학생별 세특 문장을 AI로 자연스럽게 다듬어 중복 표현을 제거할까요?`))) return;
+
+    let pending = rows.filter(r => !r.refined);
+    if (!pending.length) {
+      if (!(await showConfirm(`모든 학생(${rows.length}명)의 AI 문장 다듬기가 이미 완료되었습니다.\n전체 학생을 처음부터 다시 다듬을까요?`))) return;
+      rows.forEach(r => { r.refined = false; });
+      pending = rows;
+    } else if (pending.length === rows.length) {
+      if (!(await showConfirm(`총 ${rows.length}명의 학생별 세특 문장을 AI로 자연스럽게 다듬어 중복 표현을 제거할까요?`))) return;
+    }
+
     await aiLock(async () => {
-      const batchSize = 5;
-      for (let i = 0; i < rows.length; i += batchSize) {
-        const chunk = rows.slice(i, i + batchSize);
-        aiStatus(`AI 문장 다듬기 중 (${Math.min(i + batchSize, rows.length)}/${rows.length}명)`);
-        const prompt = `당신은 2026학년도 학교생활기록부 기재요령에 정통한 교과세특 윤문 전문가다. 아래 학생별 세특 초안 배열의 핵심 교육 내용, 성취 수준, 사실 관계는 절대 변경하거나 새로 지어내지 말고, 학생 간에 중복되는 문장 구조·접속어·서술어 어휘만 서로 다르게 자연스럽게 변형하라.
+      try {
+        const batchSize = 5;
+        const alreadyDone = rows.length - pending.length;
+        for (let i = 0; i < pending.length; i += batchSize) {
+          const chunk = pending.slice(i, i + batchSize);
+          const progressDone = Math.min(alreadyDone + i + chunk.length, rows.length);
+          aiStatus(`AI 문장 다듬기 중 (${progressDone}/${rows.length}명)`);
+          const prompt = `당신은 2026학년도 학교생활기록부 기재요령에 정통한 교과세특 윤문 전문가다. 아래 학생별 세특 초안 배열의 핵심 교육 내용, 성취 수준, 사실 관계는 절대 변경하거나 새로 지어내지 말고, 학생 간에 중복되는 문장 구조·접속어·서술어 어휘만 서로 다르게 자연스럽게 변형하라.
 [필수 규칙]
 - 관찰 근거 → 구체적 행동 → 성취 특성 → 변화와 성장의 흐름을 유지할 것.
 - 각 학생 세특의 맨 첫 문장은 절대로 "더불어", "아울러", "또한", "이와 함께", "나아가", "이어서" 등 앞 문맥을 전제하는 접속어로 시작하지 말 것.
@@ -5187,9 +5261,11 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
 - 대회·수상·방과후·MOOC·소논문·창체 중복 등 기재 제한 내용을 절대 포함하지 말 것.
 - 각 항목은 나이스 기준 **1,400~1,500바이트(약 465~498자, 절대 1,500바이트 초과 금지)**에 가깝게 밀도 있는 분량을 유지하고 명사형 종결(~함, ~보임)을 사용할 것.
 입력과 동일한 순서의 JSON 배열만 반환: [{"rank":1,"text":"다듬은 세특"}] 정확히 ${chunk.length}개.\n${JSON.stringify(chunk.map(r => ({ rank: r.rank, text: r.text })))}`;
-        const raw = await gemini(prompt);
-        const refined = JSON.parse(raw);
-        if (Array.isArray(refined) && refined.length === chunk.length) {
+          const raw = await gemini(prompt);
+          const refined = JSON.parse(raw);
+          if (!Array.isArray(refined) || refined.length !== chunk.length) {
+            throw Error('AI 응답 형식이 일치하지 않습니다.');
+          }
           refined.forEach((item, idx) => {
             if (item && typeof item.text === 'string' && item.text.trim()) {
               const cleanText = sanitizeFirstSentence(item.text.trim());
@@ -5197,14 +5273,27 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
                 chunk[idx].text = cleanText;
               }
             }
+            chunk[idx].refined = true;
           });
         }
+        finishStepState.refined = true;
+        updateFinishFlowUI();
+        renderRows();
+        aiStatus('AI 문장 다듬기 완료');
+        setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
+      } catch (e) {
+        renderRows();
+        const doneCount = rows.filter(r => r.refined).length;
+        const remainCount = rows.length - doneCount;
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
+          throw e;
+        }
+        aiStatus(`AI 문장 다듬기 일시 중단 (${doneCount}/${rows.length}명 완료) · 다시 버튼을 눌러주세요.`);
+        const guide = doneCount > 0
+          ? `일시적인 응답 지연으로 AI 문장 다듬기가 잠시 중단되었습니다.\n(현재 ${doneCount}/${rows.length}명 완료 · 남은 ${remainCount}명)\n\n다시 [② AI 문장 다듬기] 버튼을 눌러주세요.\n완료된 학생 이후부터 이어서 다듬기됩니다.`
+          : `일시적인 응답 지연으로 AI 문장 다듬기가 잠시 중단되었습니다.\n\n다시 [② AI 문장 다듬기] 버튼을 눌러주세요.`;
+        await showAlert(guide);
       }
-      finishStepState.refined = true;
-      updateFinishFlowUI();
-      renderRows();
-      aiStatus('AI 문장 다듬기 완료');
-      setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
     });
   };
 
@@ -5259,6 +5348,7 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
           row.text = after;
           fixedRows++;
         }
+        row.spellChecked = true;
       });
       finishStepState.spellChecked = true;
       updateFinishFlowUI();
@@ -5271,17 +5361,27 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
       return;
     }
 
-    if (!(await showConfirm(`총 ${rows.length}명의 교과세특 전체에 대해 Gemini AI 한글 맞춤법·띄어쓰기·문장부호 정밀 검사를 실행할까요?`))) return;
+    let pending = rows.filter(r => !r.spellChecked);
+    if (!pending.length) {
+      if (!(await showConfirm(`모든 학생(${rows.length}명)의 맞춤법 검사가 이미 완료되었습니다.\n전체 학생을 처음부터 다시 검사할까요?`))) return;
+      rows.forEach(r => { r.spellChecked = false; });
+      pending = rows;
+    } else if (pending.length === rows.length) {
+      if (!(await showConfirm(`총 ${rows.length}명의 교과세특 전체에 대해 Gemini AI 한글 맞춤법·띄어쓰기·문장부호 정밀 검사를 실행할까요?`))) return;
+    }
 
     await aiLock(async () => {
-      const batchSize = 5;
-      let fixedStudents = 0;
-      let totalFixes = 0;
+      try {
+        const batchSize = 5;
+        const alreadyDone = rows.length - pending.length;
+        let fixedStudents = 0;
+        let totalFixes = 0;
 
-      for (let i = 0; i < rows.length; i += batchSize) {
-        const chunk = rows.slice(i, i + batchSize);
-        aiStatus(`전체 맞춤법 검사 중 (${Math.min(i + batchSize, rows.length)}/${rows.length}명)`);
-        const prompt = `당신은 대한민국 국립국어원 한글 맞춤법·표준어 규정·띄어쓰기 전문 교열가다.
+        for (let i = 0; i < pending.length; i += batchSize) {
+          const chunk = pending.slice(i, i + batchSize);
+          const progressDone = Math.min(alreadyDone + i + chunk.length, rows.length);
+          aiStatus(`전체 맞춤법 검사 중 (${progressDone}/${rows.length}명)`);
+          const prompt = `당신은 대한민국 국립국어원 한글 맞춤법·표준어 규정·띄어쓰기 전문 교열가다.
 아래 학생별 교과세특 배열을 정밀 검사하여 오탈자, 띄어쓰기 오류, 조사 호응 오류, 문장부호 오류, 명백한 비문만 정확하게 교정하라.
 [필수 규칙]
 1. 원래의 교육 내용, 성취 수준, 구체적 행동, 사실 관계는 절대 임의로 변경·삭제·추가하지 말 것.
@@ -5291,9 +5391,11 @@ ${alt ? `- 요청 사항: 이전과 다른 평가 관점과 어휘 조합(변형
 5. 입력과 동일한 순서의 JSON 배열만 반환하라: [{"rank":1,"text":"교정된 세특","fixes":수정건수(정수)}] 정확히 ${chunk.length}개.
 ${JSON.stringify(chunk.map(r => ({ rank: r.rank, text: r.text })))}`;
 
-        const raw = await gemini(prompt, true);
-        const checked = JSON.parse(raw);
-        if (Array.isArray(checked) && checked.length === chunk.length) {
+          const raw = await gemini(prompt, true);
+          const checked = JSON.parse(raw);
+          if (!Array.isArray(checked) || checked.length !== chunk.length) {
+            throw Error('AI 응답 형식이 일치하지 않습니다.');
+          }
           checked.forEach((item, idx) => {
             if (item && typeof item.text === 'string' && item.text.trim()) {
               const cleaned = trimToByteLimit(offlineSpellFix(item.text.trim()), maxB);
@@ -5303,20 +5405,33 @@ ${JSON.stringify(chunk.map(r => ({ rank: r.rank, text: r.text })))}`;
                 totalFixes += Math.max(1, Number(item.fixes) || 1);
               }
             }
+            chunk[idx].spellChecked = true;
           });
         }
-      }
 
-      finishStepState.spellChecked = true;
-      updateFinishFlowUI();
-      renderRows();
-      aiStatus('전체 맞춤법 검사 완료');
-      setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
-      await showAlert(
-        `③ 전체 맞춤법 검사 완료!\n` +
-        `총 ${rows.length}명 중 ${fixedStudents}명의 기록에서 약 ${totalFixes}건의 맞춤법·띄어쓰기·문장부호를 교정했습니다.\n\n` +
-        `이제 [④ 엑셀 다운로드 (.xlsx)]를 눌러 최종 저장해 주세요.`
-      );
+        finishStepState.spellChecked = true;
+        updateFinishFlowUI();
+        renderRows();
+        aiStatus('전체 맞춤법 검사 완료');
+        setTimeout(() => { if (!aiBusy) $('aiProgress').textContent = ''; }, 3500);
+        await showAlert(
+          `③ 전체 맞춤법 검사 완료!\n` +
+          `이번 검사에서 ${fixedStudents}명의 기록 중 약 ${totalFixes}건의 맞춤법·띄어쓰기·문장부호를 교정했습니다.\n\n` +
+          `이제 [④ 엑셀 다운로드 (.xlsx)]를 눌러 최종 저장해 주세요.`
+        );
+      } catch (e) {
+        renderRows();
+        const doneCount = rows.filter(r => r.spellChecked).length;
+        const remainCount = rows.length - doneCount;
+        if (doneCount === 0 && /HTTP 401|API key not valid/i.test(e.message || '')) {
+          throw e;
+        }
+        aiStatus(`맞춤법 검사 일시 중단 (${doneCount}/${rows.length}명 완료) · 다시 버튼을 눌러주세요.`);
+        const guide = doneCount > 0
+          ? `일시적인 응답 지연으로 맞춤법 검사가 잠시 중단되었습니다.\n(현재 ${doneCount}/${rows.length}명 완료 · 남은 ${remainCount}명)\n\n다시 [③ 맞춤법 검사] 버튼을 눌러주세요.\n완료된 학생 이후부터 이어서 검사됩니다.`
+          : `일시적인 응답 지연으로 맞춤법 검사가 잠시 중단되었습니다.\n\n다시 [③ 맞춤법 검사] 버튼을 눌러주세요.`;
+        await showAlert(guide);
+      }
     });
   };
 
