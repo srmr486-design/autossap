@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>교과세특 자동 작성 도구 v26.0</title>
+<title>교과세특 자동 작성 도구</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1056,7 +1056,26 @@ dialog[open] {
 #msgDialog .msgActions {
   display: flex;
   justify-content: flex-end;
+  align-items: flex-start;
   gap: 8px;
+}
+#msgDialog .msgActions button {
+  margin: 0;
+}
+#msgDialog .msgOkWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+#msgDialog .msgCountdown {
+  font-size: 0.78em;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+  line-height: 1.3;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Welcome & Clean Start Modal */
@@ -1345,7 +1364,10 @@ dialog[open] {
   <p id="msgText"></p>
   <div class="msgActions">
     <button type="button" id="msgCancel" class="secondary">취소</button>
-    <button type="button" id="msgOk">확인</button>
+    <div class="msgOkWrap">
+      <button type="button" id="msgOk">확인</button>
+      <small id="msgCountdown" class="msgCountdown" hidden></small>
+    </div>
   </div>
 </dialog>
 
@@ -1702,22 +1724,29 @@ dialog[open] {
     } else if (!finishStepState.refined) {
       b1.classList.add('done');
       b2.classList.add('nextFocus');
-      if (hint) hint.textContent = '다음 단계: [② AI 문장 다듬기]로 학생별 문맥을 자연스럽게 윤문하세요.';
+      if (hint) hint.textContent = '다음 권장 단계: [② AI 문장 다듬기]로 학생별 문맥을 자연스럽게 윤문하세요.';
     } else if (!finishStepState.spellChecked) {
       b1.classList.add('done');
       b2.classList.add('done');
       b3.classList.add('nextFocus');
-      if (hint) hint.textContent = '다음 단계: [③ 맞춤법 검사]로 전체 기록의 오탈자·띄어쓰기·문장부호를 최종 점검하세요.';
+      if (hint) hint.textContent = '다음 권장 단계: [③ 맞춤법 검사]로 오탈자·띄어쓰기·문장부호를 일괄 점검하세요.';
     } else {
       b1.classList.add('done');
       b2.classList.add('done');
       b3.classList.add('done');
       b4.classList.add('nextFocus');
-      if (hint) hint.textContent = '모든 점검 완료! 내용을 확인한 뒤 [④ 엑셀 다운로드 (.xlsx)]를 눌러 저장하세요.';
+      if (hint) hint.textContent = '모든 점검 단계가 완료되었습니다. [④ 엑셀 다운로드 (.xlsx)]로 결과를 저장하세요.';
     }
   }
 
-  function node(tag, text = '', parent = null) {
+  /**
+   * DOM 요소를 생성하고 텍스트 및 부모 노드를 연결하여 반환합니다.
+   * @param {string} tag - 생성할 HTML 태그명
+   * @param {string|number} text - 요소에 넣을 텍스트 내용
+   * @param {Node} [parent] - 추가할 부모 노드
+   * @returns {HTMLElement} 생성된 요소
+   */
+  function node(tag, text, parent) {
     const el = document.createElement(tag);
     if (text !== '' && text !== null && text !== undefined) {
       el.textContent = String(text);
@@ -1726,31 +1755,67 @@ dialog[open] {
     return el;
   }
 
+  /**
+   * dialog 요소를 모달로 안전하게 엽니다.
+   * showModal() 미지원 환경이나 예외 상황에서는 open 속성으로 대체합니다.
+   * @param {HTMLDialogElement} dlg - 열 대상 다이얼로그
+   */
   function openModal(dlg) {
     if (!dlg) return;
     try {
-      if (!dlg.open) dlg.showModal();
+      if (typeof dlg.showModal === 'function') {
+        if (!dlg.open) dlg.showModal();
+      } else {
+        dlg.setAttribute('open', '');
+      }
     } catch (e) {
       dlg.setAttribute('open', '');
     }
   }
 
+  /**
+   * dialog 요소를 안전하게 닫습니다.
+   * @param {HTMLDialogElement} dlg - 닫을 대상 다이얼로그
+   */
   function closeModal(dlg) {
     if (!dlg) return;
     try {
-      if (dlg.open) dlg.close();
+      if (typeof dlg.close === 'function' && dlg.open) {
+        dlg.close();
+      } else {
+        dlg.removeAttribute('open');
+      }
     } catch (e) {
       dlg.removeAttribute('open');
     }
   }
 
+  let resumeTimerId = null;
+
+  /**
+   * 이어서 진행하기 자동 실행 타이머를 정리하고 카운트다운 문구를 숨깁니다.
+   */
+  function clearResumeTimer() {
+    if (resumeTimerId !== null) {
+      clearInterval(resumeTimerId);
+      resumeTimerId = null;
+    }
+    const cd = $('msgCountdown');
+    if (cd) {
+      cd.textContent = '';
+      cd.hidden = true;
+    }
+  }
+
   function showAlert(msg) {
+    clearResumeTimer();
     return new Promise(resolve => {
       const dlg = $('msgDialog');
       $('msgText').textContent = msg;
       $('msgCancel').hidden = true;
       $('msgOk').textContent = '확인';
       const cleanup = () => {
+        clearResumeTimer();
         $('msgOk').onclick = null;
         $('msgCancel').onclick = null;
         dlg.oncancel = null;
@@ -1767,6 +1832,7 @@ dialog[open] {
   }
 
   function showConfirm(msg) {
+    clearResumeTimer();
     return new Promise(resolve => {
       const dlg = $('msgDialog');
       $('msgText').textContent = msg;
@@ -1774,6 +1840,7 @@ dialog[open] {
       $('msgOk').textContent = '확인';
       $('msgCancel').textContent = '취소';
       const cleanup = val => {
+        clearResumeTimer();
         $('msgOk').onclick = null;
         $('msgCancel').onclick = null;
         dlg.oncancel = null;
@@ -1790,20 +1857,32 @@ dialog[open] {
     });
   }
 
-  function showResumeConfirm(msg, okLabel = '이어서 진행하기', cancelLabel = '중단') {
+  /**
+   * 일시 중단 안내창을 표시하고, 지정된 초(기본 5초) 후 자동으로 '이어서 진행하기'를 실행합니다.
+   * 사용자가 중간에 [이어서 진행하기], [중단], ESC를 누르면 타이머를 즉시 해제합니다.
+   */
+  function showResumeConfirm(msg, okLabel = '이어서 진행하기', cancelLabel = '중단', autoSeconds = 5) {
+    clearResumeTimer();
     return new Promise(resolve => {
       const dlg = $('msgDialog');
+      const cd = $('msgCountdown');
+      let done = false;
       $('msgText').textContent = msg;
       $('msgCancel').hidden = false;
       $('msgOk').textContent = okLabel;
       $('msgCancel').textContent = cancelLabel;
+
       const cleanup = val => {
+        if (done) return;
+        done = true;
+        clearResumeTimer();
         $('msgOk').onclick = null;
         $('msgCancel').onclick = null;
         dlg.oncancel = null;
         closeModal(dlg);
         resolve(val);
       };
+
       $('msgOk').onclick = () => cleanup(true);
       $('msgCancel').onclick = () => cleanup(false);
       dlg.oncancel = e => {
@@ -1811,6 +1890,20 @@ dialog[open] {
         cleanup(false);
       };
       openModal(dlg);
+
+      if (autoSeconds > 0 && cd) {
+        let remain = Math.floor(autoSeconds);
+        cd.textContent = `${remain}초후 자동으로 진행...`;
+        cd.hidden = false;
+        resumeTimerId = setInterval(() => {
+          remain -= 1;
+          if (remain <= 0) {
+            cleanup(true);
+            return;
+          }
+          cd.textContent = `${remain}초후 자동으로 진행...`;
+        }, 1000);
+      }
     });
   }
   window.showResumeConfirm = showResumeConfirm;
